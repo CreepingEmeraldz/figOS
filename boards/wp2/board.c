@@ -977,6 +977,7 @@ int board_knob_take(void) { int n = in.knob; in.knob = 0; return n; }
 bool board_knob_pressed(void) { return false; }
 bool board_top(void) { return (int32_t)(in.button_until - wp2_millis()) > 0; }
 bool board_bottom(void) { return false; }
+bool board_top_twice_recents(void) { return true; }   // (the crown pressed twice)
 
 // ----- the board -----
 int board_pclk_mhz = 40;

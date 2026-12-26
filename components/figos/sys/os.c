@@ -31,6 +31,7 @@
 #include "fig_store.h"
 #include "store.h"
 #include "logring.h"
+#include "recents.h"
 #include "recovery.h"
 #include "fig_home.h"
 #include "fig_notify.h"
@@ -122,6 +123,12 @@ uint32_t fig_app_seed(const fig_app_t *app) { return !app ? fig_system_seed() : 
 
 static uint32_t systemSeed;             // the setting "seed" (0: none, the face's colour)
 uint32_t fig_system_seed(void) { return systemSeed ? systemSeed : fig__face_seed(); }
+
+static volatile bool memShort;        // an allocation failed: the frame loop gives memory back (fig__wasm_trim)
+static double trimmedAt = -10;
+void fig__mem_short(void) { memShort = true; }
+// (a board whose crown or top button, pressed twice, shows the recent apps)
+__attribute__((weak)) bool board_top_twice_recents(void) { return false; }
 
 static double t0;
 double fig_now(void) { return esp_timer_get_time() / 1e6 - t0; }
@@ -252,7 +259,8 @@ static void wake(double tn)
                                 // (ViewConfiguration); a deliberate double press of a device button comes back down
                                 // in ~100-200 ms, and the launcher should feel at once: 250 ms
 
-static struct { bool was, held, taken, used, power; double t0; const fig_screen_t *s; const fig_app_t *app; int by; } top;
+static struct { bool was, held, taken, used, power; double t0, tapped; const fig_screen_t *s; const fig_app_t *app; int by; } top;
+#define RECENTS_WINDOW 0.5            // two presses this close: the recent apps
 static struct { bool was, held, used; int presses; double t0, up; } bot;   // presses: 1 after a first press's release
 
 /// show_face (nav-model §1, §4.7): screens above the face go with the home motion; with none, from another page of the
@@ -285,28 +293,30 @@ static bool is_home(const fig_screen_t *s) { return s == &FIG_SCREEN_FACE || (fi
 
 /// A top press: what covers the screen goes first (the power menu, quick settings, a dialog); then the app's; then the
 /// system's switch.
-static void top_press(void)
+/// true: the press went somewhere else (a second one soon after may ask for the recent apps).
+static bool top_press(void)
 {
     if (fig_nav_moving()) fig_nav_settle();                                  // mid-motion: where it was going decides
     const fig_screen_t *s = fig_nav_top();
-    if (fig_power_menu_up()) { fig_power_menu_close(); return; }
-    if (s == &FIG_SCREEN_QS) { fig_sfx(FIG_SFX_CLICK); fig_nav_back(); return; }
+    if (fig_power_menu_up()) { fig_power_menu_close(); return false; }
+    if (s == &FIG_SCREEN_QS) { fig_sfx(FIG_SFX_CLICK); fig_nav_back(); return false; }
     if (fig_dialog_any()) {
         fig_sfx(FIG_SFX_CLICK);
         if (fig_alert_up()) fig_alert_put_away(); else fig_dialogs_close_now();
-        return;
+        return false;
     }
-    if (fig_menu_up()) { fig_sfx(FIG_SFX_CLICK); fig_menu_close(); return; }   // an open menu sheet goes first
+    if (fig_menu_up()) { fig_sfx(FIG_SFX_CLICK); fig_menu_close(); return false; }   // an open menu sheet goes first
     // On a board whose one button is its knob (the CrowPanel), its press is home, as a Wear crown's: apps get its turn
     // (.rotary) and its hold (.on_hold), not its press. The system's own screens still take it (the launcher opens the
     // app in focus; the face's picker puts itself away).
     bool crown = fig_has(FIG_HW_KNOB);
-    if (s->top_press && !(crown && s->app)) { const fig_screen_t *was = s; if (was->top_press()) return; }
+    if (s->top_press && !(crown && s->app)) { const fig_screen_t *was = s; if (was->top_press()) return false; }
     const fig_app_t *app = s->app;
-    if (app && app->on_top_press && !crown) { const void *b = fig__blame_push(app); bool t = app->on_top_press(); fig__blame_pop(b); if (t) return; }
-    if (is_home(s)) { show_launcher(); return; }                                // the face, notifications, tiles
-    if (s == &FIG_SCREEN_LAUNCHER) { show_face(); return; }
+    if (app && app->on_top_press && !crown) { const void *b = fig__blame_push(app); bool t = app->on_top_press(); fig__blame_pop(b); if (t) return false; }
+    if (is_home(s)) { show_launcher(); return true; }                                // the face, notifications, tiles
+    if (s == &FIG_SCREEN_LAUNCHER) { show_face(); return true; }
     show_face();                                                                 // an app's screen, a system setting
+    return true;
 }
 
 /// The hold goes to the screen on top, else its app; the release goes to whichever took the hold. Nothing over quick
@@ -438,7 +448,9 @@ static void buttons(double tn)
     }
     if (!on && top.was && !top.used) {
         if (top.held) { if (top.taken) top_hold_to_app(FIG_HOLD_UP); }
-        else top_press();
+        else if (board_top_twice_recents() && top.tapped > 0 && tn - top.tapped <= RECENTS_WINDOW) {
+            top.tapped = 0; fig_sfx(FIG_SFX_CLICK); fig__recents_open();
+        } else top.tapped = top_press() ? tn : 0;
     }
     top.was = on;
 
@@ -467,7 +479,7 @@ static void buttons(double tn)
 // ----- the developer kit's board commands (the simulator's words): info, open APP, home -----
 // They run on the console's task; open and home are handed to the frame loop.
 
-static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake, 8 faces
+static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake, 8 faces, 9 recents
 static const fig_app_t *volatile devApp;
 
 static void cmd_info(const char *a, const char *b)
@@ -512,6 +524,7 @@ static void cmd_heap(const char *a, const char *b)
     printf("\n");
 }
 #endif
+static void cmd_recents(const char *a, const char *b) { (void)a; (void)b; devReq = 9; printf("@OK recents\n"); }
 static void cmd_open(const char *a, const char *b)
 {
     for (int i = 0; a && i < napps; i++)
@@ -571,6 +584,7 @@ static void dev_requests(double tn)
     if (r == 8) { extern void fig__face_list(void); fig__face_list(); return; }     // (the screen stays as it is)
     wake(tn);
     if (r == 7) return;
+    if (r == 9) { fig__recents_open(); return; }
     if (r == 5) { fig__face_command(devFace); return; }
     if (r == 4) {
         char *bar = strchr(devNote, '|');
@@ -773,6 +787,7 @@ static void frame(float dt, double tn)
     was_on_led = on;
     screen_timer(tn, on || board_top() || board_bottom() || detents);
     dev_requests(tn);
+    if (!locked) fig__recents_frame();
     if (lockReq) { lockReq = false; lock(tn); }
     fig_power_step();
     phase = "services";
@@ -784,6 +799,12 @@ static void frame(float dt, double tn)
     { extern void fig__wifi_frame(void); fig__wifi_frame(); }   // Wi-Fi: a joined network saved, the hotspot (sys/wifi_ui.c)
     { extern int board_find_phone(int set); board_find_phone(-1); }   // a ringing phone stopped at its time (qs.c)
     fig__wasm_frame();                             // installs and removals asked for on the console (sys/wasm_apps.c)
+    if (memShort && tn - trimmedAt > 5) {          // (not in a draw; at most every 5 s)
+        memShort = false; trimmedAt = tn;
+        ESP_LOGW(TAG, "memory short: idle apps and the text cache let go");
+        fig__wasm_trim();
+        gfx_invalidate();                          // what was drawn without it is drawn again
+    }
     fig__mic_frame();                              // the mic only for the app in front (fig_perm.h)
     phase = "apps";
     double fn = fig_now();
@@ -1106,6 +1127,7 @@ void fig_run(void)
     { extern void hwinfo_init(void); hwinfo_init(); }   // flash, i2c, rtc, flashbench (design/os/foundation.md)
     fig_console_add("info", cmd_info);
     fig_console_add("open", cmd_open);
+    fig_console_add("recents", cmd_recents);
     fig_console_add("home", cmd_home);
     fig_console_add("tour", cmd_tour);
     fig_console_add("lock", cmd_lock);

@@ -1,6 +1,7 @@
 // (the OS's own) installed apps: WebAssembly modules in a sandbox (sys/wasm_apps.c, design/os/installable-apps.md)
 #pragma once
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 struct fig_app;
@@ -25,6 +26,12 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
 bool fig__wasm_take(uint8_t *bytes, uint32_t size, uint32_t version);
 const char *fig__wasm_uninstall(const char *id);
 int fig__wasm_count(void);
+/// The memory a loaded installed app holds (about: module, its memory, stack), else 0.
+size_t fig__wasm_bytes(const struct fig_app *a);
+/// Unloads it (not while its screen is on the stack, nor the face app's).
+void fig__wasm_close(const struct fig_app *a);
+/// Memory is short: the idle apps and the text cache go. Never inside a draw.
+void fig__wasm_trim(void);
 /// a is an installed app's.
 bool fig__wasm_is(const struct fig_app *a);
 /// A reply from the phone's services (R1A…; the board, on the frame loop's thread): kept for the app that asked.

@@ -372,16 +372,18 @@ void esp_restart(void)
 // (a buffer of RES_MIN or more that doesn't fit there: the stock's heap, wp2_res_alloc. Bigger than an installed app's
 // memory, so heap_caps_realloc never meets one)
 #define RES_MIN (400 * 1024)
-void *heap_caps_malloc(size_t n, uint32_t caps) { (void)caps; void *p = malloc(n); return p || n < RES_MIN ? p : wp2_res_alloc(n); }
+extern void fig__mem_short(void);     // (sys/os.c: idle apps and caches give memory back)
+static void *got(void *p, size_t n) { if (!p && n) fig__mem_short(); return p; }
+void *heap_caps_malloc(size_t n, uint32_t caps) { (void)caps; void *p = malloc(n); return got(p || n < RES_MIN ? p : wp2_res_alloc(n), n); }
 void *heap_caps_calloc(size_t n, size_t size, uint32_t caps)
 {
     (void)caps;
     void *p = calloc(n, size);
-    if (p || n * size < RES_MIN) return p;
-    return (p = wp2_res_alloc(n * size)) ? memset(p, 0, n * size) : NULL;
+    if (p || n * size < RES_MIN) return got(p, n * size);
+    return got((p = wp2_res_alloc(n * size)) ? memset(p, 0, n * size) : NULL, n * size);
 }
 void heap_caps_free(void *p) { if (!wp2_res_free(p)) free(p); }
-void *heap_caps_realloc(void *p, size_t n, uint32_t caps) { (void)caps; return realloc(p, n); }
+void *heap_caps_realloc(void *p, size_t n, uint32_t caps) { (void)caps; return got(realloc(p, n), n); }
 size_t heap_caps_get_free_size(uint32_t caps) { (void)caps; return wp2_heap_free(); }
 size_t heap_caps_get_largest_free_block(uint32_t caps) { (void)caps; return wp2_heap_free(); }
 size_t heap_caps_get_minimum_free_size(uint32_t caps) { (void)caps; return wp2_heap_free(); }

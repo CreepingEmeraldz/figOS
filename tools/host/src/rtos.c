@@ -537,6 +537,8 @@ static bool heap_fits(size_t n, uint32_t caps)
     bool ok = n <= pool_free(p) && !((caps & MALLOC_CAP_DMA) && n > dma_cap);
     if (fail_next[p] > 0) { fail_next[p]--; ok = false; }
     if (!ok) {
+        extern void fig__mem_short(void);
+        fig__mem_short();
         if (!host_alloc_fails++)
             snprintf(host_alloc_fail_first, sizeof host_alloc_fail_first, "%zu bytes of %s (%zu free), task %s, t=%.3f", n,
                      p ? "PSRAM" : (caps & MALLOC_CAP_DMA) ? "DMA-capable internal RAM" : "internal RAM", pool_free(p), cur ? cur->name : "?", host_now());

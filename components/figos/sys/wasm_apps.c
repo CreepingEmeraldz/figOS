@@ -1287,6 +1287,26 @@ static void make_room(void)
     }
     text_flush();
 }
+static slot_t *slot_app(const fig_app_t *a) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && a == &S[i].app) return &S[i]; return NULL; }
+size_t fig__wasm_bytes(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    if (!s || !s->inst) return 0;
+    wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
+    return s->m.size + STACK + (mem ? (size_t)wasm_memory_get_cur_page_count(mem) * 65536 : 0);
+}
+void fig__wasm_close(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    if (!s || !s->inst || fig_nav_on_stack(&s->scr) || fig_face_app() == a) return;
+    s->loadReq = false;
+    unload(s);
+}
+void fig__wasm_trim(void)
+{
+    make_room();
+    for (int i = 0; S && i < FIG_WASM_MAX; i++) { S[i].retryAt = 0; S[i].room = 0; }   // (a face that found no memory: now)
+}
 static bool load_room(slot_t *s)
 {
     if (load(s) || !s->noMem) return s->inst != NULL;
