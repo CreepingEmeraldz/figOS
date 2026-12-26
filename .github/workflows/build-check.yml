@@ -4,7 +4,7 @@ name: Build check
 
 on:
   push:
-    branches: [hw-transitions]
+    branches: [hw-transitions, ram-recents]
   workflow_dispatch:
 
 permissions:

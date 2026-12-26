@@ -26,7 +26,7 @@ CFLAGS += $(if $(FIGOS_LOG),-DWP2_LOG_INFO)
 # CPU while an app animated: apps lagged, resets more often) and 60 with 30 % of every pass left to the stock
 # (touch and the UI less smooth than at 30). The panel is the limit anyway: the stock composer takes ~33 ms to show a
 # frame of ~180k px (console fps, @SEND), so 30 is what it can show. Measure (console fps, FIGOS_LOG=1) before
-# changing it again. Small frames run at twice this (sys/os.c sys/recents.c fig__frame_period: under 8 ms of figOS's thread and the
+# changing it again. Small frames run at twice this (sys/os.c fig__frame_period: under 8 ms of figOS's thread and the
 # display done with the frame inside 15 ms, two in a row); console fps counts them ("loops at 60 Hz"). Not yet
 # measured on the watch: if its composer takes a small frame no faster than a whole one, nothing changes
 FRAME_HZ ?= 30
@@ -44,7 +44,7 @@ OS_SRCS = core/gfx.c core/imu.c core/watch.c core/place.c core/shapes.c core/sha
           ui/spring.c ui/curved_text.c ui/scaling_list.c ui/icons.c ui/list.c ui/widgets.c ui/pill.c ui/circ.c ui/carousel.c \
           ui/dot_dial.c ui/wheels.c ui/mode_dial.c ui/thermo.c ui/ring.c ui/slices.c ui/pad.c ui/dialog.c ui/sheet.c ui/talkbar.c \
           ui/text_edit.c ui/textview.c ui/link_status.c ui/loading.c ui/menu.c ui/top_bar.c ui/app_icon.c \
-          sys/nav.c sys/rotary.c sys/leds.c sys/os.c sys/home.c sys/qs.c sys/settings_app.c sys/clock.c sys/datetime_ui.c \
+          sys/nav.c sys/rotary.c sys/leds.c sys/os.c sys/recents.c sys/home.c sys/qs.c sys/settings_app.c sys/clock.c sys/datetime_ui.c \
           sys/notify.c sys/power.c sys/launcher.c sys/tour.c sys/face.c sys/settings_icon.c sys/perm.c sys/recovery.c \
           sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_apps.c \
           core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
