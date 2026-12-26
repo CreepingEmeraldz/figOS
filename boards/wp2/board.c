@@ -422,6 +422,70 @@ static void deblend_cmd(const char *a, const char *rest)
     heap_caps_free(px);
     heap_caps_free(mask);
 }
+// ----- the console's deblit [SIZE [PERCENT [ALPHA]]], then dex on|off: the engine's scaled copy (gfx_hw_blit, the
+// picture under a screen transition). Off at every boot and never saved, so a restart always undoes it. dex on is
+// refused until a deblit on this boot came back right -----
+int32_t wp2_de_blit(uint8_t *dst, uint32_t dpitch, uint32_t dw, uint32_t dh, const uint8_t *src, uint32_t spitch,
+                    uint32_t sw, uint32_t sh, uint32_t alpha);
+static uint8_t dex_proved;            // bit 0: a deblit passed at alpha 255; bit 1: one below it. A fail clears both
+static uint32_t dex_calls, dex_refused;
+static bool dex_blit(uint8_t *dst, int dpitch, int dw, int dh, const uint8_t *src, int spitch, int sw, int sh, int alpha)
+{
+    if (wp2_de_blit(dst, (uint32_t)dpitch, (uint32_t)dw, (uint32_t)dh, src, (uint32_t)spitch, (uint32_t)sw, (uint32_t)sh,
+                    (uint32_t)alpha)) { dex_refused++; return false; }
+    dex_calls++;
+    return true;
+}
+static void deblit_cmd(const char *a, const char *rest)
+{
+    int s = 240, pc = 85, al = 255;
+    if (a && atoi(a) > 0) s = atoi(a);
+    if (rest) sscanf(rest, "%d %d", &pc, &al);
+    if (s < 160 || s > 300 || pc < 50 || pc > 100 || al < 1 || al > 255) { printf("@ERR deblit [160..300 [50..100 [1..255]]]\n"); return; }
+    const int d = s * pc / 100, pitch = s * 3, guard = 8;                   // (rows kept clear above and below)
+    const size_t dn = (size_t)pitch * (size_t)(d + 2 * guard);
+    uint8_t *src = heap_caps_malloc((size_t)pitch * s, MALLOC_CAP_SPIRAM), *dst = heap_caps_malloc(dn, MALLOC_CAP_SPIRAM);
+    if (!src || !dst) { printf("@ERR deblit: no memory\n"); heap_caps_free(src); heap_caps_free(dst); return; }
+    for (int y = 0; y < s; y++)                                             // a smooth gradient: filters agree on it
+        for (int x = 0; x < s; x++) {
+            uint8_t *p = src + y * pitch + x * 3;
+            p[0] = (uint8_t)(x * 255 / s); p[1] = (uint8_t)(y * 255 / s); p[2] = 0x40;
+        }
+    memset(dst, 0, dn);
+    uint8_t *at = dst + (size_t)guard * pitch;
+    uint32_t t = wp2_millis();
+    const int32_t r = wp2_de_blit(at, (uint32_t)pitch, (uint32_t)d, (uint32_t)d, src, (uint32_t)pitch, (uint32_t)s, (uint32_t)s, (uint32_t)al);
+    const uint32_t ms = wp2_millis() - t;
+    int worst = 0, spilt = 0;
+    long off = 0;
+    for (size_t i = 0; i < dn; i++) {
+        const int y = (int)(i / pitch) - guard, x = (int)(i % pitch) / 3, ch = (int)(i % 3);
+        if (y < 0 || y >= d || x >= d) { spilt += dst[i] != 0; continue; }
+        if (x < 2 || y < 2 || x >= d - 2 || y >= d - 2) continue;           // (edges: filters differ there)
+        const int want = src[(y * s / d) * pitch + (x * s / d) * 3 + ch] * al / 255;
+        const int diff = abs(dst[i] - want);
+        if (diff > worst) worst = diff;
+        off += diff > 8;
+    }
+    const bool pass = !r && !spilt && worst <= 12;
+    dex_proved = pass ? dex_proved | (al == 255 ? 1 : 2) : 0;
+    if (!pass) gfx_hw_blit = NULL;
+    printf("@DEBLIT %d->%d alpha %d: answer %ld, %lu ms, worst difference %d, %ld bytes off by over 8, %d written outside: %s\n",
+           s, d, al, (long)r, (unsigned long)ms, worst, off, spilt, pass ? "PASS" : "FAIL");
+    heap_caps_free(src);
+    heap_caps_free(dst);
+}
+static void dex_cmd(const char *a, const char *rest)
+{
+    (void)rest;
+    if (a && !strcmp(a, "off")) gfx_hw_blit = NULL;
+    else if (a && !strcmp(a, "on")) {
+        if (dex_proved != 3) { printf("@ERR dex: needs a PASS at alpha 255 and one below it, with no FAIL since\n"); return; }
+        gfx_hw_blit = dex_blit;
+    }
+    printf("@DEX %s: %lu copies, %lu refused\n", gfx_hw_blit ? "on" : "off", (unsigned long)dex_calls, (unsigned long)dex_refused);
+    dex_calls = dex_refused = 0;
+}
 // ----- the console's awake S: the panel kept on for S seconds (0: let go), so a measurement can run with nobody at the
 // watch: asleep on a table the stock deletes the face's view, and the console has nobody to answer -----
 static bool screen_want;
@@ -1072,6 +1136,8 @@ void board_init(void)
     fig_console_add("deblend", deblend_cmd);
     fig_console_add("awake", awake_cmd);
     fig_console_add("de", de_cmd);
+    fig_console_add("deblit", deblit_cmd);
+    fig_console_add("dex", dex_cmd);
     gfx_hw_cov = de_cov;
 #ifdef FIG_SPAN_PROF
     fig_console_add("spans", spans_cmd);

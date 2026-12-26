@@ -64,6 +64,11 @@ void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, 
 /// a row, under cov (w bytes a row) in rgb at alpha 1…256. true: done; false: nothing was drawn, the rows' loop does it.
 /// Its pixels may differ from the loop's by a rounding step, so the host never has one outside its self-test.
 extern bool (*gfx_hw_cov)(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha);
+/// A board's scaled copy of a whole RGB888 rectangle at a plane alpha 1…255, over what is there (NULL: none, the
+/// default). sw × sh px at src (spitch bytes a row) onto dw × dh px at dst (dpitch). true: done; false: nothing was
+/// drawn, gfx_snap_blit's loop does it.
+extern bool (*gfx_hw_blit)(uint8_t *dst, int dpitch, int dw, int dh, const uint8_t *src, int spitch, int sw, int sh, int alpha);
+#define GFX_HW_BLIT_MIN 20000   // px: under it the loop (not measured on a watch yet)
 #define GFX_HW_COV_MIN 3000   // px: under it the call costs more than the loop (design/os/performance.md, the engine's blend)
 /// gfx_cov_row's loop: n px at p under cov in rgb at alpha 0…256, no clip (boards/wp2: its console times the stock's
 /// blitter against it).
