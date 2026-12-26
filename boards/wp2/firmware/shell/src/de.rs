@@ -137,3 +137,29 @@ extern "C" fn wp2_de_blend(px: *mut u8, pitch: u32, w: u32, h: u32, argb: u32, m
     stock!(f(2), fn(usize, i32) -> i32)(DE_DEV, inst);
     if r < 0 { -4 } else { 0 }
 }
+
+/// figOS's thread: sw × sh RGB888 px at src (spitch bytes a row) scaled onto dw × dh at dst (dpitch) at a plane alpha,
+/// over what is there (board.c deblit proves it on the watch before dex turns it on). 0 done; < 0 as wp2_de_rect.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_de_blit(dst: *mut u8, dpitch: u32, dw: u32, dh: u32, src: *mut u8, spitch: u32, sw: u32, sh: u32, alpha: u32) -> i32 {
+    if GAVE_UP.load(Ordering::Relaxed) {
+        return -1;
+    }
+    let api = unsafe { *(DE_DEV as *const usize).add(2) as *const usize };
+    let f = |i: usize| unsafe { *api.add(i) };
+    let inst = stock!(f(1), fn(usize, u32) -> i32)(DE_DEV, 0);
+    if inst < 0 {
+        return -3;
+    }
+    let bg = Buf { desc: Desc { size: dpitch * dh, format: RGB_888, pitch: dpitch, width: dw, height: dh as u16 }, px_ofs: 0, addr: dst as u32 };
+    let fg = Buf { desc: Desc { size: spitch * sh, format: RGB_888, pitch: spitch, width: sw, height: sh as u16 }, px_ofs: 0, addr: src as u32 };
+    sync_psram(dst, dpitch * (dh - 1) + dw * 3);
+    sync_psram(src, spitch * (sh - 1) + sw * 3);
+    let r = stock!(f(7), fn(usize, i32, *const Buf, *const Buf, u32, *const Buf, u32) -> i32)(DE_DEV, inst, &bg, &fg, alpha.min(255) << 24, &bg, 0xFF00_0000);
+    if r >= 0 && stock!(f(11), fn(usize, i32, i32) -> i32)(DE_DEV, inst, 500) < 0 {
+        GAVE_UP.store(true, Ordering::Relaxed);
+        return -5;
+    }
+    stock!(f(2), fn(usize, i32) -> i32)(DE_DEV, inst);
+    if r < 0 { -4 } else { 0 }
+}

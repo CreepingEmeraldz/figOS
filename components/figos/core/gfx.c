@@ -757,6 +757,56 @@ static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t
         d[0] = (uint8_t)v; d[1] = (uint8_t)(v >> 8); d[2] = (uint8_t)(v >> 16);
     }
 }
+bool (*gfx_hw_blit)(uint8_t *dst, int dpitch, int dw, int dh, const uint8_t *src, int spitch, int sw, int sh, int alpha);
+// gfx_snap_blit through the board's blitter: the whole picture at weight A in one call, then the disc's inside brought
+// from A to B by the CPU (read and scaled, no source sampled). false: nothing drawn.
+static bool snap_hw(float k, float tx, float ty, int A, int B, float dcx, float dcy, float dr)
+{
+    if (!gfx_hw_blit || A <= 0 || k < 0.5f || k > 1.5f) return false;
+    const float c = FIG_W / 2.0f;
+    int x0 = (int)ceilf(c - c * k + tx), x1 = (int)floorf(c + (FIG_W - c) * k + tx);
+    int y0 = (int)ceilf(c - c * k + ty), y1 = (int)floorf(c + (FIG_H - c) * k + ty);
+    if (x0 < 0) x0 = 0;
+    if (x1 > FIG_W) x1 = FIG_W;
+    if (y0 < cov_y0) y0 = cov_y0;
+    if (y0 < 0) y0 = 0;
+    if (y1 > cov_y1) y1 = cov_y1;
+    if (y1 > FIG_H) y1 = FIG_H;
+    if (fc_on) {
+        if (x0 < fc.x0) x0 = fc.x0;
+        if (x1 > fc.x1) x1 = fc.x1;
+        if (y0 < fc.y0) y0 = fc.y0;
+        if (y1 > fc.y1) y1 = fc.y1;
+    }
+    const int dw = x1 - x0, dh = y1 - y0;
+    if (dw <= 0 || dh <= 0 || dw * dh < GFX_HW_BLIT_MIN) return false;
+    int sx0 = (int)lroundf(c + (x0 - c - tx) / k), sx1 = (int)lroundf(c + (x1 - c - tx) / k);
+    int sy0 = (int)lroundf(c + (y0 - c - ty) / k), sy1 = (int)lroundf(c + (y1 - c - ty) / k);
+    if (sx0 < 0) sx0 = 0;
+    if (sy0 < 0) sy0 = 0;
+    if (sx1 > FIG_W) sx1 = FIG_W;
+    if (sy1 > FIG_H) sy1 = FIG_H;
+    if (sx1 <= sx0 || sy1 <= sy0) return false;
+    if (!gfx_hw_blit(fb + (y0 * FIG_W + x0) * 3, FIG_W * 3, dw, dh, lsnap + (sy0 * FIG_W + sx0) * 3, FIG_W * 3,
+                     sx1 - sx0, sy1 - sy0, A > 255 ? 255 : A)) return false;
+    if (dr > 0 && B < A) {
+        const uint32_t m = (uint32_t)(B * 256 / A);
+        for (int y = y0; y < y1; y++) {
+            const float dy = y + 0.5f - dcy;
+            if (fabsf(dy) >= dr) continue;
+            const float h = sqrtf(dr * dr - dy * dy);
+            int l = (int)ceilf(dcx - h), r = (int)floorf(dcx + h);
+            if (l < x0) l = x0;
+            if (r > x1) r = x1;
+            if (r <= l) continue;
+            uint8_t *p = fb + (y * FIG_W + l) * 3;
+            if (!m) memset(p, 0, (size_t)(r - l) * 3);
+            else for (int n = (r - l) * 3; n > 0; n--, p++) *p = (uint8_t)(*p * m >> 8);
+        }
+    }
+    gfx_touch(x0, y0, x1, y1);
+    return true;
+}
 void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr, float da)
 {
     if (probing) { float v[8] = { k, tx, ty, a, dcx, dcy, dr, da }; gfx_hash_f(200, v, 8); hz_dirty = true; return; }
@@ -767,6 +817,7 @@ void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, f
 #endif
     int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
     int B = (int)(A * (1 - da) + 0.5f); if (B < 0) B = 0;           // under the disc
+    if (snap_hw(k, tx, ty, A, B, dcx, dcy, dr)) return;
     const float c = FIG_W / 2.0f;
     int32_t step = (int32_t)(65536.0f / k);                       // source px a destination px, 16.16
     for (int y = 0; y < FIG_H; y++) {
