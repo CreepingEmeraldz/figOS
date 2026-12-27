@@ -34,7 +34,6 @@ __attribute__((weak)) void board_vibrate(float strength, int ms) { (void)strengt
 __attribute__((weak)) int board_raise_wake(int set) { (void)set; return -1; }
 __attribute__((weak)) int board_dnd(int set) { (void)set; return -1; }
 __attribute__((weak)) int board_auto_brightness(int set) { (void)set; return -1; }
-__attribute__((weak)) int board_wrist_off(int set) { (void)set; return -1; }
 // (board_phone_link's weak default is sys/qs.c's)
 
 #define HOLDS 8                          // apps holding one sensor at once

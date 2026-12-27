@@ -945,7 +945,7 @@ void wp2_input_poll(uint32_t timeout_ms)
 // ponytail: what changes with time alone (a minute, a timer on screen) shows up to IDLE_MS late; os.c's next due
 // time handed down here would make it exact
 #define IDLE_MS 1000
-static int8_t wrist_on = -1;   // (the wrist turned away: below; the setting wrist.off)
+static int8_t wrist_on;        // (the wrist turned away, below: part of the stock's raise to wake)
 // ----- where the CPU goes: the stock's Zephyr threads (docs/recon.md "Thread list", JX402 1.0.0.73: _kernel
 // 0x380445B0, list head +0x2C, k_thread next +0x74, name +0x78, s8 prio +0xE, u64 run time +0xC0). Read only; shares
 // of the run time between two samples, so its unit doesn't matter. Console `threads` (since the last `threads`) and
@@ -1059,57 +1059,62 @@ bool host_pace(double t_start)
     return false;
 }
 
-// ----- the wrist turned away: the screen off. No gyroscope, and the stock only has the raise. The pose the watch is
-// read in is taken just after it lights (and follows small movements); tipped more than 60 degrees from it and off
-// face-up for half a second, it sleeps. A pose that isn't face-up never arms it, so looking up at it in bed is left be
-// Console `wrist`: the reading, to check the axes on the watch (flat, face up: z near +1) -----
-#define WRIST_SETTLE_MS 700
-#define WRIST_AWAY_MS 500
-int board_wrist_off(int set)
-{
-    if (wrist_on < 0) { char v[4] = ""; settings_get("wrist.off", v, sizeof v); wrist_on = v[0] != '0'; }
-    if (set >= 0) { wrist_on = set != 0; settings_set("wrist.off", set ? "1" : "0"); }
-    return wrist_on;
-}
+// ----- the wrist turned away: the screen off, the other half of raise to wake (on with it). No gyroscope, and the stock
+// only has the raise. The pose the watch is read in is taken as it lights; turned 40 degrees from it with the face
+// lower, for 300 ms, it sleeps. A pose that isn't face-up never arms it, so looking up at it in bed is left be.
+// Console `wrist`: the reading (flat, face up: z near +1); `wrist log`: every reading, on and off -----
+#define WRIST_SETTLE_MS 500
+#define WRIST_AWAY_MS 300
+static bool wrist_log;
 static void wrist_tick(bool finger_on)
 {
     static float ref[3];
-    static uint32_t lit, away, last;
+    static uint32_t lit, away, last, asked;
     static bool have;
     extern bool fig__may_sleep(void);
     const uint32_t now = wp2_millis();
     if (now - last < 100) return;
     if (now - last > 2000) lit = 0;              // figOS wasn't running: a new look
     last = now;
-    if (!board_wrist_off(-1) || in.paused || wp2_ambient() || !fig__may_sleep()) { lit = 0; return; }
+    if (!asked || now - asked > 2000) {          // Raise to wake's own switch (off with it, and under Do not disturb)
+        extern int board_raise_wake(int set), board_dnd(int set);
+        wrist_on = board_raise_wake(-1) > 0 && board_dnd(-1) <= 0;
+        asked = now | 1;
+    }
+    if (!wrist_on || in.paused || wp2_ambient() || !fig__may_sleep()) { lit = 0; return; }
     if (!lit) { lit = now | 1; have = false; away = 0; return; }
     float a[3];
-    if (!board_accel(&a[0], &a[1], &a[2])) return;
+    if (!board_accel(&a[0], &a[1], &a[2])) { if (wrist_log) printf("@WRIST no reading\n"); return; }
     const float m = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-    if (m < 0.75f || m > 1.25f) return;          // swinging: gravity can't be told from the movement
+    if (wrist_log) printf("@WRIST x %.2f y %.2f z %.2f seen z %.2f\n", a[0], a[1], a[2], have ? ref[2] : 0.0f);
+    if (m < 0.7f || m > 1.3f) return;            // swinging: gravity can't be told from the movement
     for (int i = 0; i < 3; i++) a[i] /= m;
     if (now - lit < WRIST_SETTLE_MS) return;
-    if (!have || finger_on) { memcpy(ref, a, sizeof ref); have = true; away = 0; return; }
+    // ref is the pose it's being looked at in: the most face-up one seen, following only small, slow changes, so
+    // a gentle turn away isn't taken for the new way of looking at it
+    if (!have || finger_on || a[2] > ref[2] + 0.1f) { memcpy(ref, a, sizeof ref); have = true; away = 0; return; }
     const float like = a[0] * ref[0] + a[1] * ref[1] + a[2] * ref[2];
-    if (like > 0.82f) {                          // within 35 degrees
-        for (int i = 0; i < 3; i++) ref[i] += (a[i] - ref[i]) * 0.2f;
-        away = 0;
-    } else if (like < 0.5f && ref[2] > 0.3f && a[2] < 0.3f) {
+    if (like < 0.77f && ref[2] > 0.3f && ref[2] - a[2] > 0.3f) {      // turned 40 degrees, the face now lower
         if (!away) away = now | 1;
         else if (now - away >= WRIST_AWAY_MS) {
             extern void fig__lock_now(void);
+            if (wrist_log) printf("@WRIST off\n");
             fig__lock_now();
             wp2_sleep_now();
             lit = 0;
         }
-    } else away = 0;
+    } else {
+        away = 0;
+        if (like > 0.94f) for (int i = 0; i < 3; i++) ref[i] += (a[i] - ref[i]) * 0.03f;
+    }
 }
 static void wrist_cmd(const char *a, const char *rest)
 {
-    (void)a; (void)rest;
+    (void)rest;
+    if (a && !strcmp(a, "log")) { wrist_log = !wrist_log; printf("@WRIST log %s\n", wrist_log ? "on" : "off"); return; }
     float x = 0, y = 0, z = 0;
     const bool ok = board_accel(&x, &y, &z);
-    printf("@WRIST %s x %.2f y %.2f z %.2f (%s)\n", board_wrist_off(-1) ? "on" : "off", x, y, z, ok ? "read" : "no reading");
+    printf("@WRIST %s x %.2f y %.2f z %.2f (%s)\n", wrist_on ? "on" : "off", x, y, z, ok ? "read" : "no reading");
 }
 bool board_touch(int *x, int *y)
 {

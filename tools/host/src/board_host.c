@@ -153,6 +153,13 @@ void board_lcd_sync(void) {}
 bool board_top(void) { return host_in.top || host_in.knob_down; }
 bool board_bottom(void) { return host_in.bottom; }
 bool board_top_twice_recents(void) { return (board_caps() & FIG_HW_PHONE) != 0; }   // (the watch: --profile cmf-watch-pro-2)
+int board_auto_brightness(int set)   // the watch profile has a light sensor
+{
+    static int on = 1;
+    if (!(board_caps() & FIG_HW_PHONE)) return -1;
+    if (set >= 0) on = set != 0;
+    return on;
+}
 bool board_accel(float *ax, float *ay, float *az) { *ax = host_in.ax; *ay = host_in.ay; *az = host_in.az; return true; }
 // the IMU service's sensor (core/imu.c): the chip's axes, from the screen-axis readings the scenarios give (accel /
 // tilt / shake), through the inverse of imu.c's own mapping: the simulator goes through the board's mapping and
