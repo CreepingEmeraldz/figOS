@@ -422,9 +422,9 @@ static void deblend_cmd(const char *a, const char *rest)
     heap_caps_free(px);
     heap_caps_free(mask);
 }
-// ----- the console's deblit [SIZE [PERCENT [ALPHA]]], then dex on|off: the engine's scaled copy (gfx_hw_blit, the
-// picture under a screen transition). Off at every boot and never saved, so a restart always undoes it. dex on is
-// refused until a deblit on this boot came back right -----
+// ----- the engine's scaled copy (gfx_hw_blit, the picture under a screen transition). On by itself a little after boot
+// (dex_tick), once the test below passed on this boot; `dex off` keeps it off across restarts, `dex on` brings it back.
+// Console: deblit [SIZE [PERCENT [ALPHA]]] runs the test, dex [on|off] -----
 int32_t wp2_de_blit(uint8_t *dst, uint32_t dpitch, uint32_t dw, uint32_t dh, const uint8_t *src, uint32_t spitch,
                     uint32_t sw, uint32_t sh, uint32_t alpha);
 static uint8_t dex_proved;            // bit 0: a deblit passed at alpha 255; bit 1: one below it. A fail clears both
@@ -436,16 +436,21 @@ static bool dex_blit(uint8_t *dst, int dpitch, int dw, int dh, const uint8_t *sr
     dex_calls++;
     return true;
 }
+static int dex_test(int s, int pc, int al);    // 1 passed, 0 failed (the engine is then left alone), -1 no memory
 static void deblit_cmd(const char *a, const char *rest)
 {
     int s = 240, pc = 85, al = 255;
     if (a && atoi(a) > 0) s = atoi(a);
     if (rest) sscanf(rest, "%d %d", &pc, &al);
     if (s < 160 || s > 300 || pc < 50 || pc > 100 || al < 1 || al > 255) { printf("@ERR deblit [160..300 [50..100 [1..255]]]\n"); return; }
+    if (dex_test(s, pc, al) < 0) printf("@ERR deblit: no memory\n");
+}
+static int dex_test(int s, int pc, int al)
+{
     const int d = s * pc / 100, pitch = s * 3, guard = 8;                   // (rows kept clear above and below)
     const size_t dn = (size_t)pitch * (size_t)(d + 2 * guard);
     uint8_t *src = heap_caps_malloc((size_t)pitch * s, MALLOC_CAP_SPIRAM), *dst = heap_caps_malloc(dn, MALLOC_CAP_SPIRAM);
-    if (!src || !dst) { printf("@ERR deblit: no memory\n"); heap_caps_free(src); heap_caps_free(dst); return; }
+    if (!src || !dst) { heap_caps_free(src); heap_caps_free(dst); return -1; }
     for (int y = 0; y < s; y++)                                             // a smooth gradient: filters agree on it
         for (int x = 0; x < s; x++) {
             uint8_t *p = src + y * pitch + x * 3;
@@ -474,14 +479,17 @@ static void deblit_cmd(const char *a, const char *rest)
            s, d, al, (long)r, (unsigned long)ms, worst, off, spilt, pass ? "PASS" : "FAIL");
     heap_caps_free(src);
     heap_caps_free(dst);
+    return pass;
 }
 static void dex_cmd(const char *a, const char *rest)
 {
     (void)rest;
-    if (a && !strcmp(a, "off")) gfx_hw_blit = NULL;
+    if (a && !strcmp(a, "off")) { gfx_hw_blit = NULL; settings_set("dex.off", "1"); }
     else if (a && !strcmp(a, "on")) {
         if (dex_proved != 3) { printf("@ERR dex: needs a PASS at alpha 255 and one below it, with no FAIL since\n"); return; }
         gfx_hw_blit = dex_blit;
+        settings_set("dex.off", "0");
+        settings_set("dex.try", "0");
     }
     printf("@DEX %s: %lu copies, %lu refused\n", gfx_hw_blit ? "on" : "off", (unsigned long)dex_calls, (unsigned long)dex_refused);
     dex_calls = dex_refused = 0;
@@ -515,6 +523,30 @@ static uint32_t de_calls, de_px, de_refused;
 static void de_tick(void)                    // the event loop: up long enough, the count is cleared
 {
     if (de_state == 1 && de_on && wp2_millis() > DE_HEALTHY_MS) { settings_set("de.try", "0"); de_state = 2; }
+}
+// dex on by itself, guarded as de is: dex.try counts the boots that used it and did not stay up 5 minutes, and after two
+// of them it stays off until `dex on`. It starts DEX_AFTER_MS after boot, so the watch and its console are up first
+#define DEX_AFTER_MS 15000u
+static void dex_tick(void)
+{
+    static uint8_t state;                        // 0 not yet, 1 on and counted, 2 decided
+    static uint32_t at = DEX_AFTER_MS, since;
+    if (state == 1 && wp2_millis() - since > DE_HEALTHY_MS) { settings_set("dex.try", "0"); state = 2; }
+    if (state || wp2_millis() < at) return;
+    char off[4] = "", v[4] = "";
+    settings_get("dex.off", off, sizeof off);
+    settings_get("dex.try", v, sizeof v);
+    const int tries = atoi(v);
+    if (fig_safe_mode() || off[0] == '1' || tries >= 2 || gfx_hw_blit) { state = 2; return; }
+    v[0] = (char)('1' + tries); v[1] = 0;
+    settings_set("dex.try", v);                  // counted before the engine is touched: a hang in the test counts too
+    int ok = dex_test(240, 85, 255);
+    if (ok == 1) ok = dex_test(240, 85, 128);
+    if (ok == 1) { gfx_hw_blit = dex_blit; since = wp2_millis(); state = 1; return; }
+    v[0] = (char)('0' + tries);
+    settings_set("dex.try", v);                  // it answered (no crash): not a count against it
+    if (ok < 0) at = wp2_millis() + 30000;       // no memory just now: later
+    else state = 2;
 }
 static bool de_cov(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha)
 {
@@ -857,6 +889,7 @@ void wp2_input_poll(uint32_t timeout_ms)
         pkg_poll();
         if (awake_until) screen_apply();
         de_tick();
+        dex_tick();
         if (notes_poll() | link_poll()) break;
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
