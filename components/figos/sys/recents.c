@@ -212,10 +212,12 @@ static const fig_screen_t RECENTS = {
 void fig__recents_open(void)
 {
     if (fig_nav_top() == &RECENTS) return;
+    extern bool fig__nav_card_from(const fig_screen_t *old);
+    extern void fig__home_reset(void);
     fig_dialogs_close_now();
     if (fig_menu_up()) fig_menu_close();
+    const fig_screen_t *old = fig_nav_top();
     fig_nav_jump(NULL);                          // nothing of an app's left on the stack: any of them can be closed
-    extern void fig__home_reset(void);
-    fig__home_reset();
     fig_nav_push(&RECENTS, FIG_ENTER_RISE);
+    if (!fig__nav_card_from(old)) fig__home_reset();
 }

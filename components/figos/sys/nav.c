@@ -32,7 +32,7 @@ static void touch_drop_root(void);   // or_: an OPEN's icon;
 static float openX, openY, openR;   // fig_nav_open_from, for the next push
 static int depth;
 
-typedef enum { T_NONE, T_PUSH, T_POP, T_SHEET_IN, T_SHEET_OUT, T_RISE_IN, T_RISE_OUT, T_OPEN_IN, T_OPEN_OUT, T_HOME } tkind;
+typedef enum { T_NONE, T_PUSH, T_POP, T_SHEET_IN, T_SHEET_OUT, T_RISE_IN, T_RISE_OUT, T_OPEN_IN, T_OPEN_OUT, T_HOME, T_CARD_IN } tkind;
 static struct {
     tkind k;
     const fig_screen_t *a, *b;    // in: a under, b coming; out/pop: a leaving (the top), b under it
@@ -59,7 +59,7 @@ int fig_nav_depth(void) { return depth; }
 bool fig_nav_moving(void) { return T.k != T_NONE; }
 const char *fig__nav_transition(void)
 {
-    static const char *const N[] = { "", "push", "pop", "sheet in", "sheet out", "rise in", "rise out", "open", "close", "home" };
+    static const char *const N[] = { "", "push", "pop", "sheet in", "sheet out", "rise in", "rise out", "open", "close", "home", "card" };
     return N[T.k];
 }
 bool fig_nav_showing(const fig_screen_t *s) { return T.k == T_NONE && depth && fig_nav_top() == s; }
@@ -88,7 +88,12 @@ static void enter(const fig_screen_t *s, fig_enter_t how)
 }
 
 static const fig_screen_t *snapS;
-static void finish(void) { T.k = T_NONE; T.interactive = false; snapS = NULL; gfx_snap_release(); }
+static void finish(void)
+{
+    extern void fig__home_reset(void);
+    if (T.k == T_CARD_IN) fig__home_reset();          // (the home under recents: now the shrinking picture is done)
+    T.k = T_NONE; T.interactive = false; snapS = NULL; gfx_snap_release();
+}
 static void touch_drop(void);         // (gestures, below) a finger's gesture ends where it is: the stack is changing
 
 // ----- screens change only on the frame loop -----
@@ -179,6 +184,16 @@ void fig_nav_push(const fig_screen_t *s, fig_enter_t how)
         T.k = how == FIG_ENTER_SHEET ? T_SHEET_IN : T_RISE_IN;
         fig_spring_init(&T.p, 0, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.0005f); fig_spring_to(&T.p, 1);
     }
+}
+
+/// Recents opening (sys/recents.c): the push just made shows as the screen that was there stepping back while recents
+/// fades in on top of it. From recents it goes back as it came (a riser).
+bool fig__nav_card_from(const fig_screen_t *old)
+{
+    if (T.k != T_RISE_IN || !old || old == T.b) return false;
+    T.a = old; T.k = T_CARD_IN;
+    fig_spring_init(&T.p, 0, OPEN_IN_SPEC, 0.0005f); fig_spring_to(&T.p, 1);
+    return true;
 }
 
 static void start_out(bool tween)
@@ -468,7 +483,7 @@ static bool catch_settling(float x, float y)
     if (T.interactive || T.tween) return false;
     // a screen on its way in (opened from its icon or tile, pushed): a touch ends the motion and is the new screen's,
     // so a hand that opens a slider and slides at once isn't ignored until the spring has settled (621 ms)
-    if (T.k == T_OPEN_IN || T.k == T_PUSH) { settle(); return false; }
+    if (T.k == T_OPEN_IN || T.k == T_PUSH || T.k == T_CARD_IN) { settle(); return false; }
     // all but there (a back and the home motion too): it ends; the touch is the screen's
     if (fabsf(T.p.value - T.p.target) < 0.05f) { settle(); return false; }
     if (T.k != T_SHEET_IN && T.k != T_SHEET_OUT && T.k != T_RISE_IN && T.k != T_RISE_OUT) return false;
@@ -899,6 +914,21 @@ static void under_disc(const fig_screen_t *s, fig_xf_t f, float a, float cx, flo
     gfx_snap_blit(f.k, f.tx, f.ty, a, cx, cy, r, al >= 0.95f ? 1 : al);   // (under 5 % of it would show through: not worth painting)
     nav_prof_add("under (picture)", t0);
 }
+/// A screen shrunk about the middle and dimmed toward black, from the same kind of picture, as the bottom layer.
+static void picture(const fig_screen_t *s, float k, float a)
+{
+    if (a <= 0.004f) return;
+    bool plain = outer->k == 1 && outer->tx == 0 && outer->ty == 0 && outerA >= 0.996f && !gfx_probing();
+    if (gfx_probing()) gfx_hash_dirty();
+    if (plain && (snapS != s || snapK != (int)T.k)) {
+        snapS = NULL;
+        if (gfx_snap_begin()) { draw(s, FIG_XF_ID, 1); gfx_snap_end(); snapS = s; snapK = (int)T.k; }
+    }
+    if (!plain || snapS != s) { draw(s, (fig_xf_t){ k, 0, 0 }, a); return; }
+    int64_t t0 = esp_timer_get_time();
+    gfx_snap_blit(k, 0, 0, a, 0, 0, 0, 0);
+    nav_prof_add("stepping back (picture)", t0);
+}
 /// The black disc covers the whole glass (opaque): what's under it can't show.
 static bool covers_glass(float cx, float cy, float r, float al) { return al >= 0.95f && hypotf(cx - 233, cy - 233) + 233 <= r; }
 
@@ -1139,6 +1169,14 @@ float nav_draw(const fig_xf_t *of, float oa, const char **leadOut)
             under_disc(under, (fig_xf_t){ lerpf(1, 1.06f, o), 0, 0 }, lerpf(1, 0.1f, o), cx, cy, 233 * k, al);
         draw(app, (fig_xf_t){ k, cx - 233, cy - 233 }, al);
         q = in ? p : p;
+        break;
+    }
+    case T_CARD_IN: {
+        // the old screen steps back (shrinks a little and dims away) and recents fades in on top of it
+        float p = clamp01(T.p.value);
+        picture(T.a, 1 - 0.15f * p, clamp01((1 - p) / 0.8f));
+        draw(T.b, FIG_XF_ID, clamp01((p - 0.2f) / 0.7f));
+        q = p;
         break;
     }
     case T_HOME: {
