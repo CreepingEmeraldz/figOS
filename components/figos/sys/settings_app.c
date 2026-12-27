@@ -272,24 +272,15 @@ extern int board_raise_wake(int set);
 static int8_t raiseOn = -1;           // its state, read on enter (a ux2sys read per frame isn't free)
 static rows_t *Dp;
 #define Dsp (*Dp)
-// A board with a light sensor has one more stop, the slider's bottom: auto brightness. The pill's fill is the
-// seed's container while a level is set by hand and its primary, the bright one, while it's automatic.
+// A board with a light sensor has one more stop, the slider's bottom: auto brightness (as the volume's Off: the
+// fill gone there, the icon and "Auto" left on the rest).
 static const float BRIGHT_AUTO_AT[BRIGHT_STOPS + 1] = { 0, 0.125f, 0.25f, 0.375f, 0.5f, 0.625f, 0.75f, 0.875f, 1 };
 static float bright_value(void) { return board_auto_brightness(-1) > 0 ? 0 : brightness / (float)BRIGHT_STOPS; }
-static void bright_tone(fig_pill_t *p)
-{
-    bool tonal = board_auto_brightness(-1) == 0;
-    if (p->tonal == tonal) return;
-    p->tonal = tonal;
-    gfx_invalidate();                                      // the whole fill changes colour, not just the edge's box
-}
 static void bright_stops(fig_pill_t *p)
 {
     bool sensor = board_auto_brightness(-1) >= 0;
     p->stops = sensor ? BRIGHT_AUTO_AT : BRIGHT_AT;
     p->n = sensor ? BRIGHT_STOPS + 1 : BRIGHT_STOPS;
-    p->no_fold = p->no_fold || sensor;                     // at the bottom the fill stays, to show its colour
-    p->tonal = board_auto_brightness(-1) == 0;
 }
 static void bright_format(float v, char *out, int n)
 {
@@ -338,7 +329,6 @@ static void display_step(float dt)
     if (!Dp || !Pl) return;
     display_fill(); fig_list_step(&Dsp.L, dt);
     if (!Pl->row.st.dragging) Pl->rowV = bright_value();
-    bright_tone(&Pl->row);
     fig_pill_step(&Pl->row, dt);
 }
 static void display_draw(const fig_xf_t *f, float a) { if (Pl) Pl->rowShown = false; if (Dp) fig_list_draw(&Dsp.L, f, a); }
@@ -402,7 +392,7 @@ static void bright_enter(void)
     bright_stops(&Pl->bright);
     fig_pill_init(&Pl->bright);
 }
-static void bright_step(float dt) { if (!Pl) return; if (!Pl->bright.st.dragging) Pl->brightV = bright_value(); bright_tone(&Pl->bright); fig_pill_step(&Pl->bright, dt); }
+static void bright_step(float dt) { if (!Pl) return; if (!Pl->bright.st.dragging) Pl->brightV = bright_value(); fig_pill_step(&Pl->bright, dt); }
 static void bright_moving(const fig_xf_t *f, float a) { if (Pl) fig_pill_draw(f, a, &Pl->bright); }
 static bool bright_box(int b[4]) { return Pl && fig_pill_moving_box(&Pl->bright, b); }
 static void bright_press(float x, float y, bool down) { if (Pl) fig_pill_press(&Pl->bright, x, y, down); }
