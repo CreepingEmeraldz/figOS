@@ -222,11 +222,12 @@ void sl_touch_move(scaling_list_t *l, float y, double t)
     l->over.target = 0;
 }
 
-void sl_touch_up(scaling_list_t *l, double t)
+void sl_touch_up(scaling_list_t *l, double t) { sl_touch_release(l, vtrack_velocity(&l->vt)); }
+
+void sl_touch_release(scaling_list_t *l, float v)
 {
     if (!l->dragging) return;
     l->dragging = false;
-    float v = vtrack_velocity(&l->vt);
     if (l->over.value != 0) { l->over.resting = false; l->over.target = 0; return; }
     fling_start(&l->fling, v, l->density);
 }

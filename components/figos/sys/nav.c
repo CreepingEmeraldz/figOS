@@ -637,6 +637,12 @@ static int barPressed = -1;
 void fig_top_bar_pressed(int slot) { barPressed = slot; }
 
 /// The finger lifted (for good: not a bridged dropout).
+// the velocity of the drag that is ending on slow frames, from every sample since the finger came down (NAN: none is,
+// or frames are quick and a list's own samples do)
+#define SLOW_FRAME 0.045
+static float dragEndV = NAN;
+float fig__nav_drag_velocity(void) { return dragEndV; }
+
 static void finger_up(double t)
 {
     const fig_screen_t *s = G.s;
@@ -657,7 +663,13 @@ static void finger_up(double t)
         if (!G.moved && b) { const fig_screen_t *was = cur_screen; cur_screen = s; const void *wasB = fig__blame_push(s->app); fig_top_bar_open(b, k); fig__blame_pop(wasB); cur_screen = was; }
         return;
     }
-    if (G.owned) { CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, vtrack_velocity(G.axis ? &G.vy : &G.vx)); return; }
+    if (G.owned) {
+        float v = vtrack_velocity(G.axis ? &G.vy : &G.vx);
+        dragEndV = t - G.tLast > SLOW_FRAME ? v : NAN;
+        CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, v);
+        dragEndV = NAN;
+        return;
+    }
     if (G.moved || G.wasEdge) return;                                // (its press ended at the slop)
     CALL(s, press, G.x, G.y, false);
     CALL(s, tap, G.x0, G.y0);
@@ -674,7 +686,7 @@ void fig_nav_touch_cancel(void)
     if (G.raw) { G.rawCancel = true; CALL(s, raw, false, G.x, G.y, G.t0); G.raw = false; return; }   // fig_nav_raw_cancel(): no tap
     if (G.edgeBtn) { G.edgeBtn = false; return; }
     if (G.barSlot >= 0) { G.barSlot = -1; barPressed = -1; return; }
-    if (G.owned) { CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, 0); return; }
+    if (G.owned) { dragEndV = 0; CALL(s, drag, FIG_DRAG_END, G.axis, G.x - G.x0, G.y - G.y0, 0); dragEndV = NAN; return; }
     if (!G.moved && !G.wasEdge) CALL(s, press, G.x, G.y, false);
 }
 

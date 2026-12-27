@@ -205,7 +205,13 @@ static void settings_enter(void)
     if (!Sp) return;
     settings_fill(); rows_layout(&S, sN);
 }
-static void settings_step(float dt) { if (!Sp) return; settings_fill(); fig_list_step(&S.L, dt); }
+static void settings_step(float dt)
+{
+    if (!Sp) return;
+    // the rows' lines read the battery, the settings and the clock: not while the list moves (it has to keep up)
+    if (!S.L.sl.dragging && !S.L.sl.fling.on) settings_fill();
+    fig_list_step(&S.L, dt);
+}
 static void settings_draw(const fig_xf_t *f, float a) { fig_list_draw(&S.L, f, a); }
 static void settings_press(float x, float y, bool d) { fig_list_press(&S.L, x, y, d); }
 static void settings_tap(float x, float y)

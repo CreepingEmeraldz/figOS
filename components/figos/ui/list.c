@@ -217,8 +217,15 @@ bool fig_list_drag(fig_list_t *L, int phase, int axis, float dy)
     if (axis != 1) return false;
     double t = now();
     if (phase == FIG_DRAG_BEGIN) { extern void fig__touch_begin(void *ctl); fig__touch_begin(L); L->pressed = -1; sl_touch_down(&L->sl, 0, t); return true; }
-    sl_touch_move(&L->sl, dy, t);
-    if (phase == FIG_DRAG_END) sl_touch_up(&L->sl, t);
+    if (phase == FIG_DRAG_END) {
+        // on slow frames (a list on the watch) a flick is only a sample or two, and this list's own, with the repeat of
+        // the last position at the lift, made it half as fast or nothing: take the recogniser's velocity then
+        extern float fig__nav_drag_velocity(void);
+        float v = fig__nav_drag_velocity();
+        if (isnan(v)) { sl_touch_move(&L->sl, dy, t); sl_touch_up(&L->sl, t); }
+        else sl_touch_release(&L->sl, v);
+    }
+    else sl_touch_move(&L->sl, dy, t);
     return true;
 }
 
