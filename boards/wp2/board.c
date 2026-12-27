@@ -945,6 +945,7 @@ void wp2_input_poll(uint32_t timeout_ms)
 // ponytail: what changes with time alone (a minute, a timer on screen) shows up to IDLE_MS late; os.c's next due
 // time handed down here would make it exact
 #define IDLE_MS 1000
+static int8_t wrist_on = -1;   // (the wrist turned away: below; the setting wrist.off)
 // ----- where the CPU goes: the stock's Zephyr threads (docs/recon.md "Thread list", JX402 1.0.0.73: _kernel
 // 0x380445B0, list head +0x2C, k_thread next +0x74, name +0x78, s8 prio +0xE, u64 run time +0xC0). Read only; shares
 // of the run time between two samples, so its unit doesn't matter. Console `threads` (since the last `threads`) and
@@ -1054,10 +1055,62 @@ bool host_pace(double t_start)
     // (a frame drawn but not sent yet, the panel still reading the one before, isn't a still screen: asleep here, no
     // task of figOS's runs, and an animation froze till the next touch, a second at most)
     if (!still || in.on || in.qn || board_top() || vib_until || !gfx_wait_idle(0)) return false;
-    wp2_input_poll(IDLE_MS);
+    wp2_input_poll(wrist_on > 0 ? 150 : IDLE_MS);   // (the wrist is read between frames)
     return false;
 }
 
+// ----- the wrist turned away: the screen off. No gyroscope, and the stock only has the raise. The pose the watch is
+// read in is taken just after it lights (and follows small movements); tipped more than 60 degrees from it and off
+// face-up for half a second, it sleeps. A pose that isn't face-up never arms it, so looking up at it in bed is left be
+// Console `wrist`: the reading, to check the axes on the watch (flat, face up: z near +1) -----
+#define WRIST_SETTLE_MS 700
+#define WRIST_AWAY_MS 500
+int board_wrist_off(int set)
+{
+    if (wrist_on < 0) { char v[4] = ""; settings_get("wrist.off", v, sizeof v); wrist_on = v[0] != '0'; }
+    if (set >= 0) { wrist_on = set != 0; settings_set("wrist.off", set ? "1" : "0"); }
+    return wrist_on;
+}
+static void wrist_tick(bool finger_on)
+{
+    static float ref[3];
+    static uint32_t lit, away, last;
+    static bool have;
+    extern bool fig__may_sleep(void);
+    const uint32_t now = wp2_millis();
+    if (now - last < 100) return;
+    if (now - last > 2000) lit = 0;              // figOS wasn't running: a new look
+    last = now;
+    if (!board_wrist_off(-1) || in.paused || wp2_ambient() || !fig__may_sleep()) { lit = 0; return; }
+    if (!lit) { lit = now | 1; have = false; away = 0; return; }
+    float a[3];
+    if (!board_accel(&a[0], &a[1], &a[2])) return;
+    const float m = sqrtf(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+    if (m < 0.75f || m > 1.25f) return;          // swinging: gravity can't be told from the movement
+    for (int i = 0; i < 3; i++) a[i] /= m;
+    if (now - lit < WRIST_SETTLE_MS) return;
+    if (!have || finger_on) { memcpy(ref, a, sizeof ref); have = true; away = 0; return; }
+    const float like = a[0] * ref[0] + a[1] * ref[1] + a[2] * ref[2];
+    if (like > 0.82f) {                          // within 35 degrees
+        for (int i = 0; i < 3; i++) ref[i] += (a[i] - ref[i]) * 0.2f;
+        away = 0;
+    } else if (like < 0.5f && ref[2] > 0.3f && a[2] < 0.3f) {
+        if (!away) away = now | 1;
+        else if (now - away >= WRIST_AWAY_MS) {
+            extern void fig__lock_now(void);
+            fig__lock_now();
+            wp2_sleep_now();
+            lit = 0;
+        }
+    } else away = 0;
+}
+static void wrist_cmd(const char *a, const char *rest)
+{
+    (void)a; (void)rest;
+    float x = 0, y = 0, z = 0;
+    const bool ok = board_accel(&x, &y, &z);
+    printf("@WRIST %s x %.2f y %.2f z %.2f (%s)\n", board_wrist_off(-1) ? "on" : "off", x, y, z, ok ? "read" : "no reading");
+}
 bool board_touch(int *x, int *y)
 {
     static int16_t lx, ly;
@@ -1068,6 +1121,7 @@ bool board_touch(int *x, int *y)
         memmove(in.q, in.q + 1, sizeof in.q[0] * --in.qn);
     }
     if (in.on) { *x = lx; *y = ly; }
+    wrist_tick(in.on);
     return in.on;
 }
 int board_knob_take(void) { int n = in.knob; in.knob = 0; return n; }
@@ -1172,6 +1226,7 @@ void board_init(void)
     fig_console_add("de", de_cmd);
     fig_console_add("deblit", deblit_cmd);
     fig_console_add("dex", dex_cmd);
+    fig_console_add("wrist", wrist_cmd);
     gfx_hw_cov = de_cov;
 #ifdef FIG_SPAN_PROF
     fig_console_add("spans", spans_cmd);
@@ -1188,12 +1243,32 @@ void *board_i2c(void) { return NULL; }
 // (0x100E0C24: the level's panel value to the display driver, 0x101017D4). With save (0x101B9A84, the setting's
 // handler, as the stock's brightness screen sets it) the level is the stock's setting too (its power-on level, the
 // AOD's). figOS's own level (1…8) is saved; its dim before the screen goes off (40 % of it) only shown.
+// Auto (figOS's setting bright.auto, on unless "0"): the stock's own, from the light sensor (bit 0x100). figOS's
+// dim before sleep and a torch's full are set by hand, which switches it off till the next full-brightness call.
+static int8_t auto_bright = -1;
+int board_auto_brightness(int set)
+{
+    extern int fig_brightness(void);
+    if (auto_bright < 0) { char v[4] = ""; settings_get("bright.auto", v, sizeof v); auto_bright = v[0] != '0'; }
+    if (set >= 0 && !set != !auto_bright) {
+        auto_bright = set != 0;
+        settings_set("bright.auto", set ? "1" : "0");
+        board_brightness(fig_brightness() * 100 / 8);
+    }
+    return auto_bright;
+}
 void board_brightness(int pct)
 {
     extern int fig_brightness(void);
+    extern bool fig__panel_full(void);
     int level = ((pct * 8 + 50) / 100 - 1) * 4 / 7;    // figOS 1…8 → 0 0 1 1 2 2 3 4 (rounded down: 8 alone is the brightest)
     uint32_t v = (uint32_t)(level < 0 ? 0 : level > 4 ? 4 : level);
     bool save = pct == fig_brightness() * 100 / 8;
+    if (board_auto_brightness(-1)) {
+        if (fig__panel_full()) { v = 4; save = false; }
+        else if (save) v |= 0x100;
+        else v = 0;                                      // the dim
+    }
     ((int (*)(uint32_t *))(save ? 0x101B9A85 : 0x101B9A8B))(&v);
 }
 void board_screen(bool on) { screen_want = on; screen_apply(); }

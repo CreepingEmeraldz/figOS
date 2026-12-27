@@ -68,10 +68,14 @@ void fig_mute_toggle(void)
 }
 void fig_volume_preview(int v) { volume = v < 0 ? 0 : v > 10 ? 10 : v; audio_volume(volume * 10); }
 int fig_brightness(void) { return brightness; }
-void fig_brightness_preview(int v) { brightness = v < 1 ? 1 : v > 8 ? 8 : v; board_brightness(brightness * 100 / 8); }
+// a level chosen by hand ends auto brightness (a board that has it)
+extern int board_auto_brightness(int set);
+static void by_hand(void) { if (board_auto_brightness(-1) > 0) board_auto_brightness(0); }
+void fig_brightness_preview(int v) { by_hand(); brightness = v < 1 ? 1 : v > 8 ? 8 : v; board_brightness(brightness * 100 / 8); }
 void fig_brightness_set(int v)
 {
     char b[8];
+    by_hand();
     brightness = v < 1 ? 1 : v > 8 ? 8 : v;
     board_brightness(brightness * 100 / 8);
     snprintf(b, sizeof b, "%d", brightness);
@@ -262,6 +266,10 @@ static const int OFF_AFTER[] = { 10, 15, 30, 60, 300 };
 #define ROW_RAISE (ROW_OFF + NOFF)    // Raise to wake, on a board that has it (board_raise_wake)
 extern int board_raise_wake(int set);
 static int8_t raiseOn = -1;           // its state, read on enter (a ux2sys read per frame isn't free)
+#define ROW_WRIST (ROW_RAISE + 1)     // turn the wrist away to turn the screen off
+#define ROW_AUTO (ROW_RAISE + 2)      // auto brightness
+extern int board_wrist_off(int set);
+static int8_t wristOn = -1, autoOn = -1;
 static rows_t *Dp;
 #define Dsp (*Dp)
 static void bright_format(float v, char *out, int n) { snprintf(out, n, "%d", (int)roundf(v * BRIGHT_STOPS)); }
@@ -287,6 +295,12 @@ static void display_fill(void)
         Dsp.b[ROW_RAISE] = (fig_button_t){ .icon = -1, .label = "Raise to wake",
                                            .sub = fig_dnd() ? "Off while Do not disturb is on" : "Lift your wrist to turn the screen on",
                                            .trailing = raiseOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    if (wristOn >= 0)
+        Dsp.b[ROW_WRIST] = (fig_button_t){ .icon = -1, .label = "Turn away", .sub = "Turns the screen off",
+                                           .trailing = wristOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    if (autoOn >= 0)
+        Dsp.b[ROW_AUTO] = (fig_button_t){ .icon = -1, .label = "Auto brightness", .sub = "Uses the light sensor",
+                                          .trailing = autoOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
 }
 static void display_enter(void)
 {
@@ -294,7 +308,10 @@ static void display_enter(void)
     pills_alloc();
     if (!Dp || !Pl) return;
     raiseOn = (int8_t)board_raise_wake(-1);
-    display_fill(); rows_layout(&Dsp, ROW_RAISE + (raiseOn >= 0));
+    wristOn = (int8_t)board_wrist_off(-1);
+    autoOn = (int8_t)board_auto_brightness(-1);
+    // (a board has all three rows or none past the radios: the watch)
+    display_fill(); rows_layout(&Dsp, ROW_RAISE + (raiseOn >= 0) + (wristOn >= 0) + (autoOn >= 0));
     Pl->rowV = brightness / (float)BRIGHT_STOPS;
     Pl->row = (fig_pill_t){ .axis = FIG_PILL_H, .size = FIG_PILL_M, .value = &Pl->rowV, .stops = BRIGHT_AT, .n = BRIGHT_STOPS,
                             .icon = FIG_ICON_LIGHT_MODE, .format = bright_format, .changed = bright_changed, .no_fold = true, .nub = 112 };
@@ -303,6 +320,7 @@ static void display_enter(void)
 static void display_step(float dt)
 {
     if (!Dp || !Pl) return;
+    if (autoOn > 0) autoOn = (int8_t)board_auto_brightness(-1);   // (the pill ends it)
     display_fill(); fig_list_step(&Dsp.L, dt);
     if (!Pl->row.st.dragging) Pl->rowV = brightness / (float)BRIGHT_STOPS;
     fig_pill_step(&Pl->row, dt);
@@ -317,6 +335,8 @@ static void display_tap(float x, float y)
     if (Pl && Pl->rowShown && fig_pill_tap(&Pl->row, x, y)) return;
     int i = fig_list_hit(&Dsp.L, x, y);
     if (i == ROW_RAISE && raiseOn >= 0) { fig_sfx(FIG_SFX_CLICK); raiseOn = (int8_t)board_raise_wake(!raiseOn); return; }
+    if (i == ROW_WRIST && wristOn >= 0) { fig_sfx(FIG_SFX_CLICK); wristOn = (int8_t)board_wrist_off(!wristOn); return; }
+    if (i == ROW_AUTO && autoOn >= 0) { fig_sfx(FIG_SFX_CLICK); autoOn = (int8_t)board_auto_brightness(!autoOn); return; }
     if (i < ROW_OFF || i >= ROW_OFF + NOFF) return;
     fig_sfx(FIG_SFX_CLICK);
     fig_screen_off_after_set(OFF_AFTER[i - ROW_OFF]);

@@ -213,6 +213,15 @@ static void lock(double tn)
     ESP_LOGI(TAG, "locked");
 }
 
+// whether turning the wrist away may turn the screen off: not while something holds the screen on (boards/wp2)
+bool fig__may_sleep(void)
+{
+    if (locked || fig_tour_on() || fig_mic_live() || audio_recording() || audio_speaking()) return false;
+    const fig_app_t *fg = fig_app_foreground();
+    for (int i = 0; i < napps && fg; i++) if (apps[i] == fg) return !keepOn[i];
+    return true;
+}
+
 /// The screen off now (quick settings' Lock tile, on a board with no second button).
 static volatile bool lockReq;
 void fig__lock_now(void) { lockReq = true; }
@@ -376,6 +385,7 @@ void fig_screen_off_after_set(int sec)
 bool fig__screen_dimmed(void) { return dimmed; }
 static bool full;                                       // an app on top asks for the panel at full (screen_timer)
 static int panel_pct(void) { return full ? 100 : fig_brightness() * 100 / 8; }
+bool fig__panel_full(void) { return full; }     // (a torch: a board with auto brightness must not dim it)
 static void dim(bool on)
 {
     if (on == dimmed) return;
