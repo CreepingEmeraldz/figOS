@@ -20,6 +20,23 @@ pub static REPAUSE: AtomicBool = AtomicBool::new(false);
 // a frame queued by figOS: its pixels (0: none) and its area packed x0, y0 | x1, y1 (i16 each)
 static RGB_PX: AtomicU32 = AtomicU32::new(0);
 static RGB_AREA: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+// The stock can draw black over the first frame after a popup or a wake (it resumes LVGL late, or the view doesn't have
+// its two buffers back yet, and a frame then is dropped): figOS sends every pixel again a few times after each
+const LATE_MS: [u32; 3] = [150, 600, 1500];
+static LATE_FROM: AtomicU32 = AtomicU32::new(0);
+static LATE_DONE: AtomicU32 = AtomicU32::new(0);
+// a frame dropped because the surface couldn't take it: a repaint is owed (and how many, console `rtw`)
+static OWED: AtomicBool = AtomicBool::new(false);
+static DROPS: AtomicU32 = AtomicU32::new(0);
+/// Console `rtw`: the view's buffers, frames dropped for want of them.
+#[unsafe(no_mangle)]
+extern "C" fn wp2_surface_state(out: *mut u32) {
+    let buffers = if SURFACE.load(Ordering::Relaxed) != 0 { u32::from(at::<u8>(0x18)) } else { 0 };
+    unsafe {
+        out.write(buffers);
+        out.add(1).write(DROPS.load(Ordering::Relaxed));
+    }
+}
 static MESSAGE_PENDING: AtomicBool = AtomicBool::new(false);
 // timing of the send (console `fps`): frames, ms queued before the post, in sync_psram, in the rest of the post, and
 // from the post until the composer let go of the frame (as figOS's polling saw it)
@@ -100,7 +117,12 @@ pub fn queue(px: u32, area: [i16; 4]) -> i32 {
     if !(0 <= x0 && x0 <= x1 && x1 < 466 && 0 <= y0 && y0 <= y1 && y1 < 466) {
         return -2;
     }
-    if crate::event_paused() || !usable() {
+    if crate::event_paused() {
+        return -1;
+    }
+    if !usable() {
+        DROPS.fetch_add(1, Ordering::Relaxed);
+        OWED.store(true, Ordering::Release);
         return -1;
     }
     if RGB_PX.load(Ordering::Acquire) != 0 {
@@ -146,7 +168,10 @@ pub fn tick() {
         if !crate::repaint() {
             REPAUSE.store(true, Ordering::Relaxed);
         }
+        LATE_DONE.store(0, Ordering::Relaxed);
+        LATE_FROM.store(crate::millis() | 1, Ordering::Relaxed);
     }
+    late_repaints();
     if crate::event_paused() {
         RGB_PX.store(0, Ordering::Release); // dropped: figOS repaints everything on RESUME
         return;
@@ -167,9 +192,29 @@ pub fn tick() {
     RGB_PX.store(0, Ordering::Release);
 }
 
+fn late_repaints() {
+    if crate::event_paused() || !usable() {
+        return;
+    }
+    if OWED.swap(false, Ordering::AcqRel) && !crate::repaint() {
+        OWED.store(true, Ordering::Release);
+    }
+    let from = LATE_FROM.load(Ordering::Relaxed);
+    let done = LATE_DONE.load(Ordering::Relaxed) as usize;
+    if from == 0 || done >= LATE_MS.len() || (crate::millis().wrapping_sub(from) as i32) < LATE_MS[done] as i32 {
+        return;
+    }
+    lvgl(false);
+    if crate::repaint() {
+        LATE_DONE.store(done as u32 + 1, Ordering::Relaxed);
+    }
+}
+
 /// UI thread, the view going away: nothing queued, the stock's buffers all free again, LVGL draws the view again.
 pub fn stop() {
     RGB_PX.store(0, Ordering::Release);
+    OWED.store(false, Ordering::Relaxed);
+    LATE_FROM.store(0, Ordering::Relaxed);
     restore();
     free_buffers();
     lvgl(true);

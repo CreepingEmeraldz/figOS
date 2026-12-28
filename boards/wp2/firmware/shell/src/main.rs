@@ -453,9 +453,13 @@ fn pause_tick() {
     if paused {
         QUEUE.clear();
         QUEUE.push(Event { kind: PAUSE, ..Event::default() });
-    } else if !QUEUE.push(Event { kind: RESUME, ..Event::default() }) {
-        QUEUE.clear();
-        QUEUE.push(Event { kind: RESUME, ..Event::default() });
+    } else {
+        // a popup that never took the focus sends no FOCUS: the same repaints as after one
+        surface::REPAUSE.store(true, Ordering::Relaxed);
+        if !QUEUE.push(Event { kind: RESUME, ..Event::default() }) {
+            QUEUE.clear();
+            QUEUE.push(Event { kind: RESUME, ..Event::default() });
+        }
     }
 }
 

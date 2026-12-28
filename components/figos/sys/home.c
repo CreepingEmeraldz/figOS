@@ -370,12 +370,13 @@ static void tile_tap(int k, float x, float y)
 static void add_draw(const fig_xf_t *f, float a)
 {
     const fig_theme_t *th = fig_theme();
-    fig_rrect(f, C - 66, 190 - 7, 132, 14, FIG_RADIUS_FULL(14), th->onSurface, a);
-    fig_rrect(f, C - 7, 190 - 66, 14, 132, FIG_RADIUS_FULL(14), th->onSurface, a);
+    fig_rrect(f, C - 40, 200 - 5, 80, 10, FIG_RADIUS_FULL(10), th->onSurface, a);
+    fig_rrect(f, C - 5, 200 - 40, 10, 80, FIG_RADIUS_FULL(10), th->onSurface, a);
     fig_text_c(&FIG_TYPE_TITLE_MEDIUM, "Add tiles", f, C, 290, th->onSurfaceVariant, a);
 }
 
 static fig_list_t *TL;                // PSRAM
+static int editSel;                   // the editor's middle tile (below)
 
 static bool is_tile(const fig_app_t *app)
 {
@@ -429,6 +430,7 @@ static void pick_tap(float x, float y)
     list[n] = app;
     fig_sfx(FIG_SFX_CLICK);
     tiles_save(list, n + 1);
+    editSel = n;                                            // (from the editor: back to it, on the new one)
     go_page(2 + n, true);                                   // back on the new tile
     fig_nav_back();
 }
@@ -443,26 +445,61 @@ static const fig_screen_t TILE_APP = { .name = "tile app", .time = true, .enter 
 #define BADGE_R 30.0f
 
 static fig_carousel_t car;
-static int editSel;
+// a tile held in the middle lifts and follows the finger; dragged to a side it changes places with its neighbour
+static struct {
+    int i;                            // the tile lifted (−1: none)
+    double downT;                     // the finger went down on the middle tile then (0: none, or it moved)
+    float x, y;                       // the finger
+    int side;                         // which side it is on: −1, 0, 1
+    double next;                      // held there, the next move (s)
+    int moved;                        // the neighbour sliding across (−1: none), and which way
+    int way;
+    fig_spring_t slide;               // 1 where it was → 0 where it goes
+    bool eat;                         // the lift of a hold is no tap
+} E = { .i = -1, .moved = -1 };
 
+#define EDIT_PITCH 228.0f
+#define EDIT_R1 74.0f
+#define EDIT_SIDE 90.0f               // the finger this far off the middle: the tile moves over
+#define EDIT_AGAIN 0.7                // held there: and again after this
+
+static int edit_count(void) { return ntiles() + (can_add() ? 1 : 0); }     // the last: "Add tiles"
 static const char *edit_name(int i, void *ctx)
 {
     const fig_app_t *app = tile_app(i);
-    if (!app) return "";
+    if (!app) return "Add tiles";
     return app->tile && app->tile->title ? app->tile->title : app->name;
 }
 // where a preview's minus is: on its rim, up and to the right
 static void badge_at(float x, float y, float r, float *bx, float *by) { *bx = x + r * 0.72f; *by = y - r * 0.72f; }
 
-static void edit_item(const fig_xf_t *f, float a, int i, float x, float y, float r, float lit, void *ctx)
+// a tile as a round preview, whole, inside its circle
+static void edit_preview(const fig_xf_t *f, float a, int i, float x, float y, float r)
 {
-    if (!tile_app(i)) return;
-    const fig_theme_t *th = fig_theme();
-    fig_circle(f, x, y, r, th->surfaceContainer, a);
-    fig_xf_t g = fig_xf_in(f, (fig_xf_t){ r / C, x - C, y - C });     // the tile, whole, inside the circle
+    fig_circle(f, x, y, r, fig_theme()->surfaceContainer, a);
+    fig_xf_t g = fig_xf_in(f, (fig_xf_t){ r / C, x - C, y - C });
     FIG_SEM(host_sem_mute_targets(true));                            // a picture: its button can't be tapped
     tile_draw(i, &g, a);
     FIG_SEM(host_sem_mute_targets(false));
+}
+
+static void edit_item(const fig_xf_t *f, float a, int i, float x, float y, float r, float lit, void *ctx)
+{
+    const fig_theme_t *th = fig_theme();
+    if (!tile_app(i)) {                                              // the end: add one
+        fig_circle(f, x, y, r, th->surfaceContainer, a);
+        float k = r / EDIT_R, l = 80 * k, w = 10 * k;
+        fig_rrect(f, x - l / 2, y - w / 2, l, w, FIG_RADIUS_FULL(w), th->onSurface, a);
+        fig_rrect(f, x - w / 2, y - l / 2, w, l, FIG_RADIUS_FULL(w), th->onSurface, a);
+        return;
+    }
+    if (i == E.i) { fig_circle(f, x, y, r, th->surfaceContainer, a * 0.4f); return; }   // its place, while it's lifted
+    if (i == E.moved) {                              // its neighbour, on its way across behind the lifted one
+        x += E.way * EDIT_PITCH * clamp01(E.slide.value);
+        r = EDIT_R1;
+    }
+    edit_preview(f, a, i, x, y, r);
+    if (E.i >= 0) return;                            // (no minus while one is carried)
     th = fig_theme();
     float bx, by, br = BADGE_R * r / EDIT_R;
     badge_at(x, y, r, &bx, &by);
@@ -470,25 +507,88 @@ static void edit_item(const fig_xf_t *f, float a, int i, float x, float y, float
     fig_rrect(f, bx - br * 0.55f, by - br * 0.12f, br * 1.1f, br * 0.24f, FIG_RADIUS_FULL(br * 0.24f), th->errorDim, a);
 }
 static void edit_changed(int i, void *ctx) { editSel = i; }
-static void edit_picked(int i, float x, float y, float r, void *ctx) { go_page(2 + i, true); fig_nav_back(); }
+static void edit_picked(int i, float x, float y, float r, void *ctx)
+{
+    if (i >= ntiles()) { fig_nav_push(&TILE_APP, FIG_ENTER_PUSH); return; }
+    go_page(2 + i, true); fig_nav_back();
+}
 
 static void edit_show(int at)
 {
-    int n = ntiles();
+    int n = edit_count();
     editSel = at >= n ? n - 1 : at < 0 ? 0 : at;
-    car = (fig_carousel_t){ .n = n, .value = &editSel, .cy = EDIT_CY, .r0 = EDIT_R, .r1 = 74, .pitch = 228,
+    car = (fig_carousel_t){ .n = n, .value = &editSel, .cy = EDIT_CY, .r0 = EDIT_R, .r1 = EDIT_R1, .pitch = EDIT_PITCH,
                             .draw_item = edit_item, .name = edit_name, .picked = edit_picked, .changed = edit_changed };
     fig_carousel_init(&car);
 }
-static void edit_enter(void) { edit_show(editSel); }
-static void edit_step(float dt) { fig_carousel_step(&car, dt); }
+static void edit_enter(void) { E.i = E.moved = -1; E.downT = 0; E.eat = false; edit_show(editSel); }
+
+// the lifted tile changes places with its neighbour on that side
+static void edit_move(int way)
+{
+    const fig_app_t *list[TILE_CAP];
+    int n = tile_list(list), to = E.i + way;
+    if (!TS || E.i < 0 || E.i >= n || to < 0 || to >= n) return;
+    const fig_app_t *t = list[E.i]; list[E.i] = list[to]; list[to] = t;
+    TS->saved = true; TS->n = n;                     // kept when it's put down
+    for (int k = 0; k < n; k++) snprintf(TS->id[k], sizeof TS->id[k], "%s", list[k]->id);
+    E.moved = E.i; E.way = way; E.i = to;
+    fig_spring_init(&E.slide, 1, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.0005f);
+    fig_spring_to(&E.slide, 0);
+    fig_carousel_go(&car, to);
+    fig_sfx(FIG_SFX_CLICK);
+}
+static void edit_drop(void)
+{
+    const fig_app_t *list[TILE_CAP];
+    int n = tile_list(list), at = E.i;
+    E.i = E.moved = -1;
+    tiles_save(list, n);
+    go_page(2 + at, true);
+    fig_sfx(FIG_SFX_CLICK);
+}
+
+static void edit_step(float dt)
+{
+    extern bool fig__nav_finger(float *x, float *y);
+    float x, y;
+    bool down = fig__nav_finger(&x, &y);
+    if (E.i >= 0) {
+        if (!down) edit_drop();
+        else {
+            E.x = x; E.y = y;
+            int side = x < C - EDIT_SIDE ? -1 : x > C + EDIT_SIDE ? 1 : 0;
+            if (side && (side != E.side || fig_now() >= E.next)) { edit_move(side); E.next = fig_now() + EDIT_AGAIN; }
+            E.side = side;
+        }
+    } else if (E.downT > 0 && !down) E.downT = 0;
+    else if (E.downT > 0 && fig_now() - E.downT >= 0.45 && editSel < ntiles() && !fig_spring_moving(&car.st.p)) {
+        E.downT = 0; E.eat = true;
+        E.i = editSel; E.side = 0; E.x = x; E.y = y;
+        fig_carousel_press(&car, x, y, false);
+        fig_sfx(FIG_SFX_CLICK);
+    }
+    if (E.moved >= 0 && !fig_spring_step(&E.slide, dt)) E.moved = -1;
+    if (E.i < 0 && car.n != edit_count()) edit_show(editSel);           // one was added from here
+    fig_carousel_step(&car, dt);
+}
 static void edit_draw(const fig_xf_t *f, float a)
 {
     if (!car.n) return;
     fig_carousel_draw(f, a, &car);
-    fig_page_indicator_top(f, a, car.n, fminf(fmaxf(car.st.p.value, 0), (float)(car.n - 1)));
+    fig_page_indicator(f, a, car.n, fminf(fmaxf(car.st.p.value, 0), (float)(car.n - 1)));
+    if (E.i >= 0) edit_preview(f, a, E.i, E.x, E.y, EDIT_R * 0.85f);     // carried, under the finger
 }
-static void edit_press(float x, float y, bool down) { fig_carousel_press(&car, x, y, down); }
+static void edit_press(float x, float y, bool down)
+{
+    if (down) {
+        float bx, by;
+        badge_at(C, EDIT_CY, EDIT_R, &bx, &by);
+        E.eat = false;
+        E.downT = hypotf(x - C, y - EDIT_CY) < EDIT_R && hypotf(x - bx, y - by) >= FIG_TARGET_MIN / 2.0f ? fig_now() : 0;
+    }
+    fig_carousel_press(&car, x, y, down);
+}
 
 static void edit_remove(void)
 {
@@ -501,20 +601,26 @@ static void edit_remove(void)
     if (!n) { go_page(2, true); fig_nav_back(); return; }            // none left: the Add page
     go_page(2 + (at < n ? at : n - 1), true);
     edit_show(at);
-    if (at < n) {                                                  // the next one slides in from the right
-        fig_spring_init(&car.st.p, (float)editSel + 0.6f, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.0005f);
-        fig_spring_to(&car.st.p, (float)editSel);
-    }
+    fig_spring_init(&car.st.p, (float)editSel + 0.6f, FIG_SPRING_WEAR_EXPRESSIVE_DEFAULT_SPATIAL, 0.0005f);   // the next slides in
+    fig_spring_to(&car.st.p, (float)editSel);
 }
 static void edit_tap(float x, float y)
 {
+    if (E.eat) { E.eat = false; return; }
+    E.downT = 0;
     float bx, by;
     badge_at(C, EDIT_CY, EDIT_R, &bx, &by);
-    if (car.n && !fig_spring_moving(&car.st.p) && hypotf(x - bx, y - by) < FIG_TARGET_MIN / 2.0f) { edit_remove(); return; }
+    if (editSel < ntiles() && !fig_spring_moving(&car.st.p) && hypotf(x - bx, y - by) < FIG_TARGET_MIN / 2.0f) { edit_remove(); return; }
     fig_carousel_tap(&car, x, y);
 }
-static bool edit_claim(float x, float y) { return fig_carousel_claim(&car, x, y); }
-static bool edit_drag(int phase, int axis, float dx, float dy, float v) { return fig_carousel_drag(&car, phase, axis, dx, dy, v); }
+static bool edit_claim(float x, float y) { return E.i >= 0 || fig_carousel_claim(&car, x, y); }
+static bool edit_drag(int phase, int axis, float dx, float dy, float v)
+{
+    if (E.i >= 0) return true;                        // carried: edit_step follows the finger
+    if (phase == FIG_DRAG_BEGIN) E.downT = 0;
+    if (E.eat) return true;                           // (the drag that carried one, ending)
+    return fig_carousel_drag(&car, phase, axis, dx, dy, v);
+}
 static const fig_screen_t TILE_EDIT = { .name = "tiles", .enter = edit_enter, .step = edit_step, .draw = edit_draw,
                                         .press = edit_press, .tap = edit_tap, .drag = edit_drag, .swipe_claim = edit_claim };
 
@@ -547,7 +653,9 @@ static void home_step(float dt)
         P.holdT = 0; P.held = true;
         editSel = pg - 2;
         fig_sfx(FIG_SFX_CLICK);
-        fig_nav_push(&TILE_EDIT, FIG_ENTER_PUSH);
+        const fig_screen_t *old = fig_nav_top();
+        fig_nav_push(&TILE_EDIT, FIG_ENTER_RISE);
+        { extern void fig__nav_fade_from(const fig_screen_t *old); fig__nav_fade_from(old); }
     }
     fig__face_step(dt, fig_nav_top() == &FIG_SCREEN_FACE && !fig_nav_moving() && pg == FIG_PAGE_FACE && !moving);
     bool notesVisible = fabsf(P.pos.value - FIG_PAGE_NOTES) < 1;

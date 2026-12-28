@@ -85,7 +85,9 @@ repository is Apache-2.0 (NOTICE).
   from the image and figOS draws its ambient face.
 - **Repaint.** figOS sends only what changed, so it must know when the panel lost its picture: when the panel comes on
   (after WAKE: ~165 ms in the emulator, no frame is taken before) or the view gets the focus back, the stock resumes LVGL,
-  which draws the view black. The view's message `0xC` or FOCUS then pauses LVGL again and has figOS send every pixel.
+  which draws the view black. The view's message `0xC` or FOCUS then pauses LVGL again and has figOS send every pixel. The stock can still draw black
+  over that first frame (or the view can't take one yet), so after a popup or a wake the whole frame goes again at 150,
+  600 and 1500 ms, and a frame dropped for want of the surface's buffers is sent once they're back.
 - **Sound.** The speaker and the mic are the stock's audio_track and audio_record at 16 kHz (`shell/src/audio.rs`, ported
   from cmf-watch-sdk's loader): every stock audio call runs on the UI tick, figOS's thread only copies samples into a
   6 KiB ring (out) and from an 8 KiB one (in), in `wp2_input_poll`, which waits 10 ms at most while sound plays or the

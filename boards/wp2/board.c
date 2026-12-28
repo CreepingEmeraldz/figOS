@@ -64,6 +64,7 @@ static struct {
     bool drag;                      // the finger left TAP_ZONE: points pass as they come
     int knob, crown;                // detents for figOS; crown steps not yet a detent
     uint32_t button_until;          // the button press reads as held until then (the stock sends presses, not holds)
+    bool again, top_seen;           // a press came while the last still read as held; what board_top said last
     bool paused;
 } in;
 
@@ -881,6 +882,11 @@ void wp2_input_poll(uint32_t timeout_ms)
     // ponytail: paused (a stock popup on top, the screen off) every figOS task waits here till RESUME; a figOS
     // timer due meanwhile runs late. Drawing on into a dropped frame took the CPU from the stock popup.
     // The wait is cut into NOTE_POLL_MS steps so a notification shows within a step, paused too.
+    if (in.again) {                             // let go for a frame, then down again: two presses seen
+        if (in.top_seen) in.button_until = wp2_millis();
+        else { in.button_until = wp2_millis() + BUTTON_HOLD_MS; in.again = false; }
+        timeout_ms = 0;
+    }
     uint32_t until = wp2_millis() + timeout_ms;
     for (;;) {
         if (vib_until && (int32_t)(wp2_millis() - vib_until) >= 0) { vib_until = 0; wp2_vibrate(0); }
@@ -924,7 +930,10 @@ void wp2_input_poll(uint32_t timeout_ms)
             break;
         // ponytail: the crown sends several steps a notch; KNOB_DIV of them make one figOS detent (watch-tuned guess)
         case WP2_CROWN: in.crown += ev.delta; in.knob += in.crown / KNOB_DIV; in.crown %= KNOB_DIV; break;
-        case WP2_BUTTON: in.button_until = wp2_millis() + BUTTON_HOLD_MS; break;
+        case WP2_BUTTON:
+            if ((int32_t)(in.button_until - wp2_millis()) > 0) in.again = true;
+            else in.button_until = wp2_millis() + BUTTON_HOLD_MS;
+            break;
         case WP2_COVER: { extern void fig__lock_now(void); fig__lock_now(); } break;
         case WP2_REPAINT: gfx_invalidate(); break;
         case WP2_PAUSE: in.paused = true; in.cancel = in.on; in.qn = 0; in.on = false; wp2_pauses++; rtw_pauses++; break;
@@ -1054,7 +1063,8 @@ bool host_pace(double t_start)
     seen = wp2_frames;
     // (a frame drawn but not sent yet, the panel still reading the one before, isn't a still screen: asleep here, no
     // task of figOS's runs, and an animation froze till the next touch, a second at most)
-    if (!still || in.on || in.qn || board_top() || vib_until || !gfx_wait_idle(0)) return false;
+    extern bool fig__top_waiting(void);
+    if (!still || in.on || in.qn || board_top() || in.again || fig__top_waiting() || vib_until || !gfx_wait_idle(0)) return false;
     wp2_input_poll(wrist_on > 0 ? 150 : IDLE_MS);   // (the wrist is read between frames)
     return false;
 }
@@ -1131,7 +1141,7 @@ bool board_touch(int *x, int *y)
 }
 int board_knob_take(void) { int n = in.knob; in.knob = 0; return n; }
 bool board_knob_pressed(void) { return false; }
-bool board_top(void) { return (int32_t)(in.button_until - wp2_millis()) > 0; }
+bool board_top(void) { return in.top_seen = (int32_t)(in.button_until - wp2_millis()) > 0; }
 bool board_bottom(void) { return false; }
 bool board_top_twice_recents(void) { return true; }   // (the crown pressed twice)
 
@@ -1346,6 +1356,12 @@ void rtw_cmd(const char *a, const char *rest)
            (unsigned long)prop_u32(0x77), peek8(0x380077F8 + 0x35), peek8(0x380077F8 + 0x34), peek8(0x380077F8 + 0x1C),
            (int)(int8_t)peek8(0x38048D16 + 9), wp2_ambient(), in.paused, (unsigned long)rtw_pauses,
            (unsigned long)rtw_resumes, (unsigned long)(rtw_resumes ? wp2_millis() - rtw_resumed_at : 0));
+    // a black screen after a stock popup: what covers, the view's buffers (2 to show a frame), frames dropped
+    extern void wp2_surface_state(uint32_t *out);
+    uint32_t sf[2]; wp2_surface_state(sf);
+    printf("@RTW popup flags=%02x ids=%u,%u buffers=%lu dropped=%lu up=%lus\n", peek8(0x3800FAF4),
+           peek8(0x3800FAF6) | peek8(0x3800FAF7) << 8, peek8(0x3800FAF8) | peek8(0x3800FAF9) << 8,
+           (unsigned long)sf[0], (unsigned long)sf[1], (unsigned long)(wp2_millis() / 1000));
     // do-not-disturb, which forces it off (setter 0x100E1838, the window check 0x100E0FF0): all day at +0xEC, the
     // timer at +0xF0, its window +0xF4:+0xF8 to +0xFC:+0x100 (u32 hours, minutes); ux2sys 9 the stock's "DND now"
     extern uint32_t wp2_keys(uint32_t *out, uint32_t n);

@@ -269,7 +269,7 @@ static void wake(double tn)
                                 // in ~100-200 ms, and the launcher should feel at once: 250 ms
 
 static struct { bool was, held, taken, used, power; double t0, tapped; const fig_screen_t *s; const fig_app_t *app; int by; } top;
-#define RECENTS_WINDOW 0.5            // two presses this close: the recent apps
+#define RECENTS_WINDOW 0.3            // from a release to the next press: the recent apps. One press waits this long
 static struct { bool was, held, used; int presses; double t0, up; } bot;   // presses: 1 after a first press's release
 
 /// show_face (nav-model §1, §4.7): screens above the face go with the home motion; with none, from another page of the
@@ -424,6 +424,9 @@ static void screen_timer(double tn, bool input)
     dim(idle >= after - DIM_S);
 }
 
+/// A crown press waiting to see whether it is one of two: the board mustn't sleep on it.
+bool fig__top_waiting(void) { return top.tapped > 0; }
+
 static void buttons(double tn)
 {
     if (fig_resetting()) {                            // a reset runs: a press only turns the screen on
@@ -449,7 +452,13 @@ static void buttons(double tn)
     }
     // top
     bool on = board_top();
-    if (on && !top.was) { top.t0 = tn; top.held = top.taken = top.power = false; top.used = locked; if (locked) wake(tn); }
+    if (locked) top.tapped = 0;
+    if (on && !top.was) {
+        top.t0 = tn; top.held = top.taken = top.power = false; top.used = locked; if (locked) wake(tn);
+        if (!top.used && top.tapped > 0 && tn - top.tapped <= RECENTS_WINDOW) {   // the second press: neither acts alone
+            top.tapped = 0; top.used = true; fig_sfx(FIG_SFX_CLICK); fig__recents_open();
+        }
+    }
     if (on && !top.used && !top.held && tn - top.t0 >= TOP_HOLD) { top.held = true; top.taken = top_hold_to_app(FIG_HOLD_DOWN); }
     // a knob's long press (its board has no reachable bottom button: the CrowPanel's BOOT is on its back): the power
     // menu, when the app in front didn't take the hold
@@ -458,10 +467,10 @@ static void buttons(double tn)
     }
     if (!on && top.was && !top.used) {
         if (top.held) { if (top.taken) top_hold_to_app(FIG_HOLD_UP); }
-        else if (board_top_twice_recents() && top.tapped > 0 && tn - top.tapped <= RECENTS_WINDOW) {
-            top.tapped = 0; fig_sfx(FIG_SFX_CLICK); fig__recents_open();
-        } else top.tapped = top_press() ? tn : 0;
+        else if (board_top_twice_recents()) top.tapped = tn;   // not yet: a second press may come
+        else top_press();
     }
+    if (!on && top.tapped > 0 && tn - top.tapped > RECENTS_WINDOW) { top.tapped = 0; top_press(); }   // it didn't
     top.was = on;
 
     // bottom
