@@ -132,6 +132,9 @@ typedef struct fig_tile {
     const char *(*button)(int *icon);
     /// The EdgeButton tapped (NULL: the app's on_open, grown out of the button).
     void (*on_button)(void);
+    /// The tile is the whole glass, as the app's own screen: the OS draws no title and no EdgeButton (title and button
+    /// are ignored; title still names it in the tile editor), and every tap is .tap's.
+    bool full;
 } fig_tile_t;
 
 #define FIG_APP_ID_MAX 23

@@ -184,6 +184,8 @@ bool fig_media_get(fig_media_t *out)
         W->media_ok = played(FIG_HW_PHONE) ? W->inj.linked && W->inj.media.available && (W->media = W->inj.media, true)
                                            : board_media(&W->media);
     }
+    fig_media_t c;
+    if (fig__media_companion(&c)) { *out = c; return c.available; }
     if (W->media_ok) *out = W->media;
     return W->media_ok;
 }
@@ -193,6 +195,7 @@ int fig_media_cmd(fig_media_cmd_t cmd)
     if (!W || cmd < FIG_MEDIA_PLAY || cmd > FIG_MEDIA_VOLUME_DOWN) return FIG_ERR_ARG;
     if (!fig_has(FIG_HW_PHONE)) return FIG_ERR_UNSUPPORTED;
     W->mediaAt = 0;                      // read again: the state it changes
+    if (fig__media_companion_cmd(cmd)) return FIG_OK;     // (one path only: never both, or a skip would be two)
     if (played(FIG_HW_PHONE)) {
         if (!W->inj.linked || !W->inj.media.available) return FIG_ERR_OFFLINE;
         if (cmd == FIG_MEDIA_PLAY || cmd == FIG_MEDIA_PAUSE) W->inj.media.playing = cmd == FIG_MEDIA_PLAY;
@@ -376,6 +379,7 @@ static void cmd_watch(const char *a0, const char *rest0)
     sscanf(line, " %11s %23s %n", what, arg, &used);
     const char *rest = line + used;
     bool off = !strcmp(arg, "off");
+    if (!strcmp(what, "companion")) { fig__media_play(arg, rest); printf("@OK watch companion %s\n", arg); return; }
     if (!what[0]) {
         printf("@OK watch played 0x%x hr %d%s gps %s phone %s media %s weather %s health %s\n", (unsigned)W->inj.hw,
                W->inj.bpm, W->inj.worn ? "" : " off-wrist", played(FIG_HW_GPS) ? (W->inj.gps.fix ? "fix" : "nofix") : "-",

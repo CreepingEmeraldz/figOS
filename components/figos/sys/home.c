@@ -322,7 +322,7 @@ static void notes_tap(float x, float y)
 static const char *tile_button(const fig_app_t *app, int *icon)
 {
     *icon = -1;
-    return app->tile && app->tile->button ? app->tile->button(icon) : NULL;
+    return app->tile && !app->tile->full && app->tile->button ? app->tile->button(icon) : NULL;
 }
 
 static void tile_draw(int k, const fig_xf_t *f, float a)
@@ -331,6 +331,11 @@ static void tile_draw(int k, const fig_xf_t *f, float a)
     if (!app) return;
     fig__set_theme(fig_theme_for_seed(fig_app_seed(app)));
     const fig_theme_t *th = fig_theme();
+    if (app->tile && app->tile->full) {                          // the app's own screen: nothing of the OS's round it
+        app->tile->draw(f, a);
+        fig__set_theme(NULL);
+        return;
+    }
     if (app->tile) {
         FIG_SEM({ char nm[40]; snprintf(nm, sizeof nm, "the tile of %s", app->id); host_sem_box_push(nm, FIG_X(f, 0), FIG_Y(f, 110), FIG_X(f, FIG_REF_W), FIG_Y(f, 340)); });
         app->tile->draw(f, a);

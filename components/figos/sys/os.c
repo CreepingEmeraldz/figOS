@@ -269,7 +269,7 @@ static void wake(double tn)
                                 // in ~100-200 ms, and the launcher should feel at once: 250 ms
 
 static struct { bool was, held, taken, used, power; double t0, tapped; const fig_screen_t *s; const fig_app_t *app; int by; } top;
-#define RECENTS_WINDOW 0.3            // from a release to the next press: the recent apps. One press waits this long
+#define RECENTS_WINDOW 0.22            // from a release to the next press: the recent apps. One press waits this long
 static struct { bool was, held, used; int presses; double t0, up; } bot;   // presses: 1 after a first press's release
 
 /// show_face (nav-model §1, §4.7): screens above the face go with the home motion; with none, from another page of the

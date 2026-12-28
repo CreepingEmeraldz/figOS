@@ -11,6 +11,7 @@
 // `console watch weather TEMP CODE CITY`, `console watch weather off`.
 #pragma once
 #include <stdbool.h>
+#include "fig_nav.h"
 #include <time.h>
 
 /// The phone is connected now.
@@ -29,6 +30,28 @@ bool fig_media_get(fig_media_t *out);
 /// Sends a command to the phone's player. FIG_OK; FIG_ERR_OFFLINE (no phone, or nothing to control);
 /// FIG_ERR_UNSUPPORTED (no phone on this device).
 int fig_media_cmd(fig_media_cmd_t cmd);
+
+// ----- a companion app on the phone (ui/media.c): what the stock's link doesn't carry -----
+// A companion that speaks "M1" on the phone link (Watch Companion) adds the track's position, its artwork and the
+// volume, and then takes the commands too. Without one these say no, and the stock's title, artist and controls remain.
+
+/// Call each frame while music is shown (a screen or a tile): it keeps the companion sending.
+void fig_media_watch(void);
+/// Where the track is, in seconds; false: not known.
+bool fig_media_progress(float *pos_s, int *dur_s);
+/// The phone's media volume, 0…max; false: not known.
+bool fig_media_volume(int *vol, int *max);
+/// The track's artwork as a disc filling the glass, multiplied toward black by dim; false (nothing drawn): none.
+bool fig_media_art_draw(const fig_xf_t *f, float a, float dim);
+
+/// A message from the companion (the board's link poll).
+void fig__media_phone(const void *msg, int n);
+/// The console's `watch companion …` (scenarios).
+void fig__media_play(const char *arg, const char *rest);
+/// The companion's state over what the stock says; false: no companion now.
+bool fig__media_companion(fig_media_t *out);
+/// A command to the companion; false: no companion now.
+bool fig__media_companion_cmd(fig_media_cmd_t cmd);
 
 #define FIG_WEATHER_HOURS 24
 #define FIG_WEATHER_DAYS 7

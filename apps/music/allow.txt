@@ -1,0 +1,6 @@
+# The artwork is a picture, in its own colours.
+neutral-tint | * | *
+# The first frame of a track prepares its artwork (once), and the scallop's morph redraws its own box under the art.
+# Cost model only (no board yet): on cmf-watch-pro-2 about 25 fps in the morph, one long frame a track.
+smooth    | music | *
+no stalls | music | *

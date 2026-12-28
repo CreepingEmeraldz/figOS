@@ -4,6 +4,7 @@
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include "fig_phone.h"
 #include "esp_log.h"
 #include <string.h>
 #include <time.h>
@@ -254,6 +255,11 @@ static bool link_poll(void)
             if (n == 11 && line[2] == 'T') phone_time((const uint8_t *)line + 3);
             else if (n == 4 && line[2] == 'F') wp2_find_answer(line[3]);
             else fig__wasm_phone(line, n);
+            link_until = wp2_millis() + LINK_AWAKE_MS;
+            continue;
+        }
+        if (n >= 3 && line[0] == 'M' && line[1] == '1') {   // Watch Companion's music (ui/media.c)
+            fig__media_phone(line, n);
             link_until = wp2_millis() + LINK_AWAKE_MS;
             continue;
         }

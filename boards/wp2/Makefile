@@ -43,13 +43,13 @@ CFLAGS += -D'TEXT_LAYER_BUDGET=(256 * 1024)'
 OS_SRCS = core/gfx.c core/imu.c core/watch.c core/place.c core/shapes.c core/shapes_ref.c core/text.c core/text_fonts.c core/theme.c \
           ui/spring.c ui/curved_text.c ui/scaling_list.c ui/icons.c ui/list.c ui/widgets.c ui/pill.c ui/circ.c ui/carousel.c \
           ui/dot_dial.c ui/wheels.c ui/mode_dial.c ui/thermo.c ui/ring.c ui/slices.c ui/pad.c ui/dialog.c ui/sheet.c ui/talkbar.c \
-          ui/text_edit.c ui/textview.c ui/link_status.c ui/loading.c ui/menu.c ui/top_bar.c ui/app_icon.c \
+          ui/text_edit.c ui/textview.c ui/link_status.c ui/loading.c ui/menu.c ui/top_bar.c ui/app_icon.c ui/media.c \
           sys/nav.c sys/rotary.c sys/leds.c sys/os.c sys/recents.c sys/home.c sys/qs.c sys/settings_app.c sys/clock.c sys/datetime_ui.c \
           sys/notify.c sys/power.c sys/launcher.c sys/tour.c sys/face.c sys/settings_icon.c sys/perm.c sys/recovery.c \
           sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_apps.c \
           core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
 # the apps that need nothing the watch lacks (Weather and Controller need the network, Lamp the LEDs)
-APPS = timer level notes flashlight heart activity stress oxygen
+APPS = timer level notes flashlight heart activity stress oxygen music
 APP_DIRS = $(addprefix $(FIGOS)/apps/,$(APPS))
 APP_SRCS = $(foreach d,$(APP_DIRS),$(wildcard $(d)/*.c))
 PLATFORM_SRCS = $(wildcard $(CURDIR)/*.c)

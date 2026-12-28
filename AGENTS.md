@@ -475,6 +475,9 @@ static const fig_tile_t NAME_TILE = { .title = NULL /* the app's name */,
     .on_button = start_pause /* NULL: on_open, grown out of the button */ };
 ```
 
+`.full = true`: the tile is the whole glass, as the app's screen (no title slot, no EdgeButton, every tap is `.tap`'s;
+`apps/music`).
+
 A tap that opens the app: `fig_nav_open_from(x, y, r)` first, so it grows out of what was tapped (`apps/timer/timer.c`).
 
 ### What the device has, its knob and its lights (`fig_hw.h`)

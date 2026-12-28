@@ -1,0 +1,43 @@
+# Music: nothing playing, a track with artwork and progress, each control, the volume screen, the tile.
+console watch phone on
+open music
+wait 1
+expect screen music
+expect text Nothing playing
+shot idle
+console watch companion playing 71 213 Hagha Gheir|Amal Maher
+console watch companion art
+wait 1
+expect text Hagha Gheir
+shot playing
+film pause 12 2
+tap 233 240
+wait 1
+shot paused
+tap 233 240
+wait 0.5
+tap 381 240
+wait 0.5
+tap 85 240
+wait 0.5
+tap 233 380
+wait 1
+expect screen music volume
+shot volume
+tap 348 270
+wait 0.3
+expect text 8
+tap 118 270
+wait 0.3
+swipe back
+wait 1
+expect screen music
+home
+wait 0.5
+swipe left
+wait 1
+expect text Hagha Gheir
+shot tile
+tap 233 240
+wait 1
+shot tile-paused

@@ -7,6 +7,7 @@
 #include "flashlight.h"
 #include "heart.h"
 #include "level.h"
+#include "music.h"
 #include "notes.h"
 #include "oxygen.h"
 #include "stress.h"
@@ -23,5 +24,6 @@ void wp2_figos_main(void *arg)
     fig_app_register(&ACTIVITY_APP);
     fig_app_register(&STRESS_APP);
     fig_app_register(&OXYGEN_APP);
+    fig_app_register(&MUSIC_APP);
     fig_run();
 }

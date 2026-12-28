@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192" width="192" height="192">
+<!-- figOS music: a beamed pair of notes, flat (every panel) -->
+<circle id="disc" cx="96" cy="96" r="96" fill="#1F3D2E"/>
+<path fill="#A9E8C1" d="M74 56 L140 42 Q146 41 146 47 L146 126 L132 126 L132 66 L86 76 L86 138 L72 138 L72 59 Q72 57 74 56 Z"/>
+<circle cx="68" cy="138" r="18" fill="#A9E8C1"/>
+<circle cx="128" cy="126" r="18" fill="#A9E8C1"/>
+</svg>
