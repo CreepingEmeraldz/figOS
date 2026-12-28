@@ -9,6 +9,11 @@
 
 /// A text layer with its box's top-left at (x, y).
 void fig_layer(const fig_text_layer_t *l, const fig_xf_t *f, float x, float y, fig_color_t c, float a);
+
+/// One line in a window w wide, centred on (cx, cy). Text that fits is centred and still. Longer text rests at its start,
+/// then moves left round and round; seconds is how long it has shown (the app's, kept in on_frame: 0 for a new text).
+void fig_marquee(const fig_xf_t *f, float a, const fig_text_style_t *st, const char *s, float cx, float cy, float w,
+                 fig_color_t c, double seconds);
 /// One line: left at x (returns its width), or centred on cx.
 float fig_text(const fig_text_style_t *st, const char *s, const fig_xf_t *f, float x, float top, fig_color_t c, float a);
 float fig_text_c(const fig_text_style_t *st, const char *s, const fig_xf_t *f, float cx, float top, fig_color_t c, float a);

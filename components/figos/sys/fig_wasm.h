@@ -30,6 +30,7 @@ int fig__wasm_count(void);
 size_t fig__wasm_bytes(const struct fig_app *a);
 /// Unloads it (not while its screen is on the stack, nor the face app's).
 void fig__wasm_close(const struct fig_app *a);
+bool fig__wasm_saved(const struct fig_app *a);      // unloaded, its place kept
 /// Memory is short: the idle apps and the text cache go. Never inside a draw.
 void fig__wasm_trim(void);
 /// a is an installed app's.

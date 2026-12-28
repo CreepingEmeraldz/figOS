@@ -34,6 +34,7 @@ fn main() {
     // emulator), and its printf drops %f, which shifts a later %s (figOS formats floats)
     fonts(&here, &out);
     println!("cargo:rerun-if-env-changed=FIGOS_LOG");
+    println!("cargo:rerun-if-env-changed=FIGOS_MUSIC");
     println!("cargo:rerun-if-changed=figos.ld");
     for d in ["../..", "../../../../components", "../../../../apps"] { println!("cargo:rerun-if-changed={d}"); }
 }

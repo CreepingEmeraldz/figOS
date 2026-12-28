@@ -71,10 +71,10 @@ static void text_copy(char *out, int cap, const uint8_t *s, int n)
     out[n] = 0;
 }
 
-void fig__media_phone(const void *msg, int n)
+bool fig__media_phone(const void *msg, int n)
 {
     const uint8_t *m = msg;
-    if (n < 3 || m[0] != 'M' || m[1] != '1') return;
+    if (n < 3 || m[0] != 'M' || m[1] != '1') return false;
     if (m[2] == 'S' && n >= 13) {
         S.at = fig_now() + 0.001;             // (never 0, which says "none yet")
         S.m.available = m[3] & 1;
@@ -91,9 +91,9 @@ void fig__media_phone(const void *msg, int n)
     } else if (m[2] == 'A' && n > 7) {
         uint16_t id = (uint16_t)(m[3] | m[4] << 8);
         int off = m[5] | m[6] << 8, len = n - 7;
-        if (!id || off % CHUNK || off + len > ART_BYTES || (len != CHUNK && off + len != ART_BYTES)) return;
-        if (!S.in && !(S.in = ART_ALLOC(ART_BYTES))) return;
-        if (!S.show && !(S.show = ART_ALLOC(ART_BYTES))) return;
+        if (!id || off % CHUNK || off + len > ART_BYTES || (len != CHUNK && off + len != ART_BYTES)) return false;
+        if (!S.in && !(S.in = ART_ALLOC(ART_BYTES))) return false;
+        if (!S.show && !(S.show = ART_ALLOC(ART_BYTES))) return false;
         if (id != S.wantArt) { S.wantArt = id; S.nhave = 0; memset(S.have, 0, sizeof S.have); }
         int k = off / CHUNK;
         if (!(S.have[k / 32] & 1u << (k % 32))) { S.have[k / 32] |= 1u << (k % 32); S.nhave++; }
@@ -102,8 +102,11 @@ void fig__media_phone(const void *msg, int n)
             uint8_t *t = S.show; S.show = S.in; S.in = t;
             S.gotArt = id;
             S.wantArt = 0;
+            return true;
         }
+        return false;
     }
+    return true;
 }
 
 bool fig__media_companion(fig_media_t *out)

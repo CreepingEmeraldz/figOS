@@ -7,7 +7,9 @@
 #include "flashlight.h"
 #include "heart.h"
 #include "level.h"
+#ifdef FIGOS_MUSIC
 #include "music.h"
+#endif
 #include "notes.h"
 #include "oxygen.h"
 #include "stress.h"
@@ -24,6 +26,8 @@ void wp2_figos_main(void *arg)
     fig_app_register(&ACTIVITY_APP);
     fig_app_register(&STRESS_APP);
     fig_app_register(&OXYGEN_APP);
-    fig_app_register(&MUSIC_APP);
+#ifdef FIGOS_MUSIC
+    fig_app_register(&MUSIC_APP);   // opt-in: its artwork and progress need a companion app (firmware/README.md)
+#endif
     fig_run();
 }

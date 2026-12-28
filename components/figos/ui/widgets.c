@@ -27,6 +27,43 @@ void fig_layer(const fig_text_layer_t *l, const fig_xf_t *f, float x, float y, f
     else fig_text_layer_draw_scaled(l, FIG_X(f, x), FIG_Y(f, y), f->k, c, a);
 }
 
+#define MARQUEE_REST 2.0          // s still at the start of each round
+#define MARQUEE_SPEED 40.0        // px/s, in 2 px steps (20 frames a second: enough to read, and cheap to send)
+#define MARQUEE_GAP 56.0f         // px between the end and the next start
+
+void fig_marquee(const fig_xf_t *f, float a, const fig_text_style_t *st, const char *s, float cx, float cy, float w,
+                 fig_color_t c, double seconds)
+{
+    const fig_text_layer_t *l = fig_text_layer(st, s, 0, 1, FIG_TEXT_LEFT);
+    if (!l || a <= 0.004f) return;
+    const float top = cy - l->box_h / 2;
+    if (l->box_w <= w) { fig_layer(l, f, cx - l->box_w / 2, top, c, a); return; }
+    const float round_px = l->box_w + MARQUEE_GAP;
+    const double t = fmod(seconds, MARQUEE_REST + round_px / MARQUEE_SPEED) - MARQUEE_REST;
+    const float off = t > 0 ? 2 * floorf((float)(t * MARQUEE_SPEED) / 2) : 0;
+    // its window (panel px), inside whatever the frame is already clipped to
+    const float k = (float)FIG_W / FIG_REF_W;
+    int x0 = (int)floorf(FIG_X(f, cx - w / 2)), x1 = (int)ceilf(FIG_X(f, cx + w / 2));
+    int a0 = (int)floorf(x0 * k), a1 = (int)ceilf(x1 * k);
+    int b0 = (int)floorf((FIG_Y(f, top) - 2) * k), b1 = (int)ceilf((FIG_Y(f, top + l->box_h) + 2) * k);
+    int px0, py0, px1, py1;
+    const bool had = gfx__frame_clip_px(&px0, &py0, &px1, &py1);
+    if (had) {
+        if (a0 < px0) a0 = px0;
+        if (b0 < py0) b0 = py0;
+        if (a1 > px1) a1 = px1;
+        if (b1 > py1) b1 = py1;
+        if (a0 >= a1 || b0 >= b1) return;
+    }
+    gfx__window_px(a0, b0, a1, b1);
+    FIG_SEM(host_sem_text_window((float)x0, (float)x1));
+    fig_layer(l, f, cx - w / 2 - off, top, c, a);
+    if (off > 0) fig_layer(l, f, cx - w / 2 - off + round_px, top, c, a);
+    FIG_SEM(host_sem_text_window(-1e9f, 1e9f));
+    if (had) gfx__window_px(px0, py0, px1, py1);
+    else gfx_frame_clip_off();
+}
+
 float fig_text(const fig_text_style_t *st, const char *s, const fig_xf_t *f, float x, float top, fig_color_t c, float a)
 {
     const fig_text_layer_t *l = fig_text_layer(st, s, 0, 1, FIG_TEXT_LEFT);

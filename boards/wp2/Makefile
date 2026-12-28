@@ -49,7 +49,10 @@ OS_SRCS = core/gfx.c core/imu.c core/watch.c core/place.c core/shapes.c core/sha
           sys/recovery_ui.c sys/store_api.c sys/fig_err.c sys/wasm_apps.c \
           core/recstore.c core/store.c core/logring.c core/hwinfo.c core/cdinfo.c
 # the apps that need nothing the watch lacks (Weather and Controller need the network, Lamp the LEDs)
-APPS = timer level notes flashlight heart activity stress oxygen music
+APPS = timer level notes flashlight heart activity stress oxygen
+# FIGOS_MUSIC=1: the Music app too (artwork, progress and volume need a companion app on the phone)
+APPS += $(if $(FIGOS_MUSIC),music)
+CFLAGS += $(if $(FIGOS_MUSIC),-DFIGOS_MUSIC)
 APP_DIRS = $(addprefix $(FIGOS)/apps/,$(APPS))
 APP_SRCS = $(foreach d,$(APP_DIRS),$(wildcard $(d)/*.c))
 PLATFORM_SRCS = $(wildcard $(CURDIR)/*.c)
@@ -95,7 +98,15 @@ CFLAGS += -I$(WAMR_CORE)/iwasm/include
 
 all: $(OUT)/libfigos.a $(OUT)/fonts.txt
 
-$(OUT)/libfigos.a: $(OBJS) Makefile
+# FIGOS_MUSIC switched: main.o and the library again
+MUSIC_STAMP = $(OUT)/music-$(if $(FIGOS_MUSIC),in,out)
+$(MUSIC_STAMP):
+	@mkdir -p $(@D)
+	rm -f $(OUT)/music-*
+	touch $@
+$(OUT)/platform/main.o: $(MUSIC_STAMP)
+
+$(OUT)/libfigos.a: $(OBJS) Makefile $(MUSIC_STAMP)
 	rm -f $@
 	$(AR) rcs $@ $(OBJS)
 

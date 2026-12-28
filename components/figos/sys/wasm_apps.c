@@ -49,6 +49,7 @@ static const char *TAG = "apps";
 #define BUDGET_MS 250                      // figos_app.h FIG_BUDGET_MS
 #define BUDGET_OPS 1500000                 // figos_app.h FIG_BUDGET_OPS
 #define MEM_PAGES_MAX 4                    // its linear memory, at most (64 KB pages): 256 KB
+#define SNAP_MAX (96 * 1024)              // a suspended app's memory, packed: more than this and it starts again
 #define IDLE_UNLOAD_S 30.0                 // an app with no frame() export is unloaded this long after its screen went
 #define FACE_UNLOAD_S 1.0                  // a face the picker no longer draws: only the ones that show stay loaded
 
@@ -97,6 +98,9 @@ typedef struct {
     double goneAt;                         // when its screen left the stack (unload after IDLE_UNLOAD_S)
     char edge[32];
     int edgeIcon;
+    bool opened;                           // its screen was entered since it loaded: there is a place to keep
+    uint8_t *snap;                         // its memory while suspended, zero runs packed (PSRAM), or NULL
+    uint32_t snapLen;                      // the memory's bytes then (unpacked)
     bool damaged;                          // the stored module failed its check: listed, never run
     bool noMem;                            // its last load found no memory: the next open tries again
     bool closeReq;                         // it called fig_close()
@@ -887,6 +891,9 @@ static void art_set(slot_t *s, const uint8_t *b, uint32_t n)
 
 // ----- the slots' callbacks: trampolines, one set per slot -----
 static void unload(slot_t *s);
+static void suspend(slot_t *s);
+static void forget_place(slot_t *s);
+static void restore(slot_t *s);
 static bool call(slot_t *s, int x, int argc, uint32_t *args)
 {
     if (!s->inst || s->trapped || !s->fn[x]) return false;
@@ -923,7 +930,7 @@ static bool load(slot_t *s);
 static bool load_room(slot_t *s);
 
 static slot_t *slot_scr(const fig_screen_t *c) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && c == &S[i].scr) return &S[i]; return NULL; }
-static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load_room(s); call(s, X_ENTER, 0, NULL); }
+static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load_room(s); if (s->inst) s->opened = true; call(s, X_ENTER, 0, NULL); }
 static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); if (s->list) fig_list_step(s->list, dt); }
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)
 {
@@ -1041,6 +1048,7 @@ static void t_frame(slot_t *s, float dt)
         if (fig_nav_moving()) return;                 // (a transition: nav takes no back now; the next frame)
         bool trapped = s->trapped;
         s->closeReq = false;
+        s->opened = false;                           // it closed itself, or broke: next time from the start
         if (trapped && s->badFace) fig_face_app_set(&s->app, false);   // (nothing when it wasn't the face)
         if (fig_nav_on_stack(&s->scr)) {
             if (fig_nav_top() == &s->scr && fig_nav_depth() > 1) fig_nav_back();
@@ -1064,7 +1072,7 @@ static void t_frame(slot_t *s, float dt)
     if (fig_nav_on_stack(&s->scr) || fig_face_app() == &s->app) s->goneAt = -1;
     else if (s->goneAt < 0) s->goneAt = fig_now();
     // (goneAt right after its last drawing as a face: the picker scrolled past it, or closed on another)
-    else if (fig_now() - s->goneAt > (s->drewAt && s->goneAt - s->drewAt < 0.5 ? FACE_UNLOAD_S : IDLE_UNLOAD_S)) unload(s);
+    else if (fig_now() - s->goneAt > (s->drewAt && s->goneAt - s->drewAt < 0.5 ? FACE_UNLOAD_S : IDLE_UNLOAD_S)) suspend(s);
 }
 
 #define T(k) \
@@ -1163,7 +1171,7 @@ static void unload(slot_t *s)
 {
     if (s->env) wasm_runtime_destroy_exec_env(s->env);
     fig_hr_stop(&s->app); fig_gps_stop(&s->app); imu_off(s); ongoing_off(s);
-    heap_caps_free(s->list); s->list = NULL;
+    if (!s->snap) { heap_caps_free(s->list); s->list = NULL; }   // (a suspended app keeps its list, and where it was)
     if (rpc && rpc->to == s) { rpc->to = NULL; rpc->n = 0; }   // (its holds go with it: the slot is reused)
     if (s->inst) wasm_runtime_deinstantiate(s->inst);
     if (s->mod) wasm_runtime_unload(s->mod);
@@ -1171,7 +1179,86 @@ static void unload(slot_t *s)
     s->env = NULL; s->inst = NULL; s->mod = NULL; s->code = NULL;
     memset(s->fn, 0, sizeof s->fn);
     s->trapped = false;
+    s->opened = false;
     s->goneAt = -1;
+}
+
+// ----- suspending, as a phone does: an app unloaded for its memory keeps its place. Its linear memory (all its state;
+// apps rest between callbacks) is kept packed in PSRAM, mostly a few KB, and put back over the fresh instance when it
+// loads again. Gone on a restart, when closed from the recent apps, on an update or an uninstall -----
+
+/// memory as { u32 zeros, u32 n, n bytes } runs; into out (NULL: only measured). The packed size.
+static size_t pack(const uint8_t *m, size_t len, uint8_t *out)
+{
+    size_t i = 0, o = 0;
+    while (i < len) {
+        size_t z = i;
+        while (z < len && !m[z]) z++;
+        size_t e = z, run = 0;                        // the bytes kept: up to the next 16 zeros
+        while (e < len && run < 16) run = m[e++] ? 0 : run + 1;
+        e -= run;
+        const uint32_t h[2] = { (uint32_t)(z - i), (uint32_t)(e - z) };
+        if (out) { memcpy(out + o, h, sizeof h); memcpy(out + o + sizeof h, m + z, e - z); }
+        o += sizeof h + (e - z);
+        i = e;
+    }
+    return o;
+}
+
+static uint8_t *memory_of(slot_t *s, size_t *len)
+{
+    wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
+    if (!mem) return NULL;
+    *len = (size_t)wasm_memory_get_cur_page_count(mem) * (size_t)wasm_memory_get_bytes_per_page(mem);
+    return wasm_runtime_addr_app_to_native(s->inst, 0);
+}
+
+/// Forget its place (and its list): the next load starts afresh.
+static void forget_place(slot_t *s)
+{
+    if (s->snap) { heap_caps_free(s->list); s->list = NULL; }   // (a loaded app's list is its own: unload frees it)
+    heap_caps_free(s->snap);
+    s->snap = NULL;
+    s->opened = false;
+}
+
+static void suspend(slot_t *s)
+{
+    size_t len = 0;
+    const uint8_t *m = s->inst && s->opened && !s->trapped ? memory_of(s, &len) : NULL;
+    if (m) {
+        size_t n = pack(m, len, NULL);
+        if (n <= SNAP_MAX && (s->snap = heap_caps_malloc(n, MALLOC_CAP_SPIRAM))) {
+            pack(m, len, s->snap);
+            s->snapLen = (uint32_t)len;
+        }
+    }
+    unload(s);
+}
+
+static void restore(slot_t *s)
+{
+    size_t len = 0;
+    uint8_t *m = memory_of(s, &len);
+    if (m && len < s->snapLen) {                       // it had grown
+        wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
+        uint64_t page = wasm_memory_get_bytes_per_page(mem);
+        if (wasm_runtime_enlarge_memory(s->inst, (s->snapLen - len) / page)) m = memory_of(s, &len);
+    }
+    if (m && len == s->snapLen) {
+        const uint8_t *in = s->snap;
+        memset(m, 0, len);
+        for (size_t i = 0; i < len;) {
+            uint32_t h[2];
+            memcpy(h, in, sizeof h);
+            memcpy(m + i + h[0], in + sizeof h, h[1]);
+            i += (size_t)h[0] + h[1];
+            in += sizeof h + h[1];
+        }
+        s->opened = true;
+    } else { heap_caps_free(s->list); s->list = NULL; }
+    heap_caps_free(s->snap);
+    s->snap = NULL;
 }
 
 static bool sig_ok(wasm_module_inst_t inst, wasm_function_inst_t f, const char *sig)
@@ -1274,6 +1361,7 @@ static bool load(slot_t *s)
     const char *why = open_module(s, b, s->m.size, true);
     if (why) { ESP_LOGW(TAG, "%s: %s", s->m.id, why); s->noMem = why == NO_MEM; s->damaged = !s->noMem; return false; }
     if (s->m.face == 1 && face_kind(s) == 2) { s->m.face = 2; face_fill(s); }   // (a record from before 2)
+    if (s->snap) restore(s);                              // over what start() set up: where it was
     if (s->fn[X_FACE] && s->fn[X_FRAME] && !s->app.complications) { s->app.complications = s->provs; fig_comp_changed(NULL); }
     return true;
 }
@@ -1283,7 +1371,7 @@ static void make_room(void)
 {
     for (int i = 0; S && i < FIG_WASM_MAX; i++) {
         slot_t *s = &S[i];
-        if (s->used && s->inst && !s->trapped && !s->fn[X_FRAME] && !fig_nav_on_stack(&s->scr) && fig_face_app() != &s->app && !(s->drewAt && fig_now() - s->drewAt <= 1)) unload(s);
+        if (s->used && s->inst && !s->trapped && !s->fn[X_FRAME] && !fig_nav_on_stack(&s->scr) && fig_face_app() != &s->app && !(s->drewAt && fig_now() - s->drewAt <= 1)) suspend(s);
     }
     text_flush();
 }
@@ -1298,9 +1386,15 @@ size_t fig__wasm_bytes(const fig_app_t *a)
 void fig__wasm_close(const fig_app_t *a)
 {
     slot_t *s = slot_app(a);
-    if (!s || !s->inst || fig_nav_on_stack(&s->scr) || fig_face_app() == a) return;
+    if (!s || fig_nav_on_stack(&s->scr) || fig_face_app() == a) return;
     s->loadReq = false;
-    unload(s);
+    forget_place(s);
+    if (s->inst) unload(s);
+}
+bool fig__wasm_saved(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    return s && s->snap;
 }
 void fig__wasm_trim(void)
 {
@@ -1513,6 +1607,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
     if (old) {
         manifest_t was = old->m;
         if (fig_nav_on_stack(&old->scr)) fig_nav_home();
+        forget_place(old);                                   // (the new version's memory is laid out anew)
         unload(old);
         int on = nchunks(was.size);
         char (*ok)[FSTORE_KEY] = heap_caps_calloc((size_t)on, FSTORE_KEY, MALLOC_CAP_SPIRAM);
@@ -1547,6 +1642,7 @@ const char *fig__wasm_uninstall(const char *id)
     extern const fig_screen_t FIG_SCREEN_APPS, FIG_SCREEN_APP;   // (Settings' app list and page hold app pointers)
     fig_face_app_set(&s->app, false);                    // (it was the face: the OS's is back)
     if (fig_nav_on_stack(&s->scr) || fig_nav_on_stack(&FIG_SCREEN_APPS) || fig_nav_on_stack(&FIG_SCREEN_APP)) fig_nav_jump(NULL);
+    forget_place(s);
     unload(s);
     // its data and settings first, while the manifest still lists it: a power cut after this leaves it installed and
     // empty, never uninstalled with its data left for the next app of that id

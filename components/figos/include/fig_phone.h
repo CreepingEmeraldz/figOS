@@ -45,7 +45,7 @@ bool fig_media_volume(int *vol, int *max);
 bool fig_media_art_draw(const fig_xf_t *f, float a, float dim);
 
 /// A message from the companion (the board's link poll).
-void fig__media_phone(const void *msg, int n);
+bool fig__media_phone(const void *msg, int n);   // false: nothing on screen changes yet (a piece of artwork)
 /// The console's `watch companion …` (scenarios).
 void fig__media_play(const char *arg, const char *rest);
 /// The companion's state over what the stock says; false: no companion now.

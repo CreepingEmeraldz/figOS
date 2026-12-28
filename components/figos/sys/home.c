@@ -354,6 +354,14 @@ static void tile_draw(int k, const fig_xf_t *f, float a)
     fig__set_theme(NULL);
 }
 
+// a full tile's own pressed state (fig_tile_t.press)
+static const fig_tile_t *pressedTile;
+static void tile_release(void)
+{
+    if (pressedTile) pressedTile->press(0, 0, false);
+    pressedTile = NULL;
+}
+
 static void tile_tap(int k, float x, float y)
 {
     const fig_app_t *app = tile_app(k);
@@ -656,6 +664,7 @@ static void home_step(float dt)
     if (pg > npages() - 1) go_page(npages() - 1, true);
     if (P.holdT > 0 && fig_now() - P.holdT >= 0.5) {            // a tile held: the tiles, to take one off
         P.holdT = 0; P.held = true;
+        tile_release();
         editSel = pg - 2;
         fig_sfx(FIG_SFX_CLICK);
         const fig_screen_t *old = fig_nav_top();
@@ -707,6 +716,7 @@ static void home_press(float x, float y, bool down)
     if (down) { P.downX = x; P.downY = y; P.held = false; }
     int pg = fig__home_page();
     P.pressed = 0; P.holdT = 0;
+    tile_release();
     if (pg == FIG_PAGE_NOTES && NL && fig_notes_count()) {
         fig_list_press(NL, x, y, down);
         if (NL->pressed == 0) NL->pressed = -1;
@@ -715,6 +725,10 @@ static void home_press(float x, float y, bool down)
     } else if (pg >= 2 && pg - 2 < ntiles() && down) {
         const fig_app_t *app = tile_app(pg - 2);
         int icon;
+        if (app && app->tile && app->tile->full && app->tile->press && !fig__home_paging()) {
+            pressedTile = app->tile;
+            pressedTile->press(x, y, true);
+        }
         if (app && tile_button(app, &icon) && fig_edge_button_hit(EDGE_S, x, y)) P.pressed = 1;
         else if (!fig__home_paging()) P.holdT = fig_now();   // (not on its button: that's a press)
     }
@@ -740,6 +754,7 @@ static bool home_drag(int phase, int axis, float dx, float dy, float v)
     if (phase == FIG_DRAG_BEGIN) {
         if (pg == FIG_PAGE_FACE) fig__face_press(0, 0, false);  // a drag is no long press
         P.pressed = 0; P.holdT = 0;
+        tile_release();
         if (axis == 0) {
             // on the notifications, a swipe right on a card dismisses it (there is no page left of them)
             if (pg == FIG_PAGE_NOTES && dx > 0 && !P.dragging && NL && fig_notes_count() && P.swipe < 0) {

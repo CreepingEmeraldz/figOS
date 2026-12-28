@@ -1,6 +1,6 @@
 // Recent apps (recents.h): the apps opened lately and the installed ones still in memory, as cards on the carousel.
 // A tap on the middle card opens it, a swipe up closes it, the EdgeButton closes them all. Closing an installed app
-// unloads it (its memory comes back; its background work stops until it's opened again). A built-in app is part of the
+// unloads it (its memory comes back; its place is forgotten, and its background work stops until it's opened again). A built-in app is part of the
 // firmware: closing it only takes it off this list.
 #include <math.h>
 #include <stdio.h>
@@ -56,7 +56,7 @@ static void add(const fig_app_t *app)
     for (int i = 0; i < ncards; i++) if (cards[i] == app) return;
     size_t bytes = fig__wasm_bytes(app);
     if (bytes) snprintf(state[ncards], sizeof state[0], "%u KB", (unsigned)((bytes + 1023) / 1024));
-    else snprintf(state[ncards], sizeof state[0], "%s", fig__wasm_is(app) ? "Not running" : "Built in");
+    else snprintf(state[ncards], sizeof state[0], "%s", fig__wasm_saved(app) ? "Paused" : fig__wasm_is(app) ? "Not running" : "Built in");
     cards[ncards++] = app;
 }
 

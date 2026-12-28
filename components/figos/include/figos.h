@@ -135,6 +135,8 @@ typedef struct fig_tile {
     /// The tile is the whole glass, as the app's own screen: the OS draws no title and no EdgeButton (title and button
     /// are ignored; title still names it in the tile editor), and every tap is .tap's.
     bool full;
+    /// A full tile only: a finger down on it (down) and its lift or the start of a drag (!down), for pressed states.
+    void (*press)(float x, float y, bool down);
 } fig_tile_t;
 
 #define FIG_APP_ID_MAX 23

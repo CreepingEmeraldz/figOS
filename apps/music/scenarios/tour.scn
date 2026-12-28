@@ -41,3 +41,30 @@ shot tile
 tap 233 240
 wait 1
 shot tile-paused
+# a title too long for its line scrolls round
+home
+wait 0.5
+console watch companion playing 10 200 A Very Long Song Title That Never Fits On It|Someone
+open music
+wait 1
+shot long
+wait 3
+shot long-moved
+home
+wait 0.5
+swipe left
+wait 3.5
+shot long-tile
+down 233 240
+wait 0.3
+shot tile-pressed
+up
+wait 0.3
+# opening from the launcher: black and the icon first, then the app
+press bottom
+wait 1
+shot launcher
+tap 178 110
+wait 1
+expect screen music
+shot opened

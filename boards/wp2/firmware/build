@@ -7,6 +7,7 @@
 # gcc-arm-none-eabi libnewlib-arm-none-eabi, llvm-objcopy from rustup's llvm-tools); only when one is missing it
 # re-runs inside `nix-shell -p gcc-arm-embedded llvm`. Also a cmf-watch-utils checkout with the stock firmware
 # (CMF_WATCH_UTILS, default ../cmf-watch-utils next to cmf-watch-sdk). FIGOS_LOG=1: figOS's info log too.
+# FIGOS_MUSIC=1: the Music app too (its artwork and progress need a companion app on the phone).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 if ! command -v arm-none-eabi-gcc >/dev/null || ! command -v llvm-objcopy >/dev/null; then

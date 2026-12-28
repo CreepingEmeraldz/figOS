@@ -29,6 +29,8 @@ extern const fig_app_icon_t MUSIC_ICON;
 static fig_spring_t size[NB], wave, turn;
 static int held = -1;
 static double tileSeen;
+static double titleFor;                          // how long this title has shown (a long one scrolls)
+static char titleWas[sizeof((fig_media_t){0}).title];
 static bool ready;
 
 static void springs(void)
@@ -89,7 +91,7 @@ static void draw_player(const fig_xf_t *f, float a)
 
     const char *title = on ? (m.title[0] ? m.title : "Unknown track") : phone ? "Nothing playing" : "No phone";
     const char *artist = on ? m.artist : phone ? "Play on your phone" : "Connect your phone";
-    line(f, a, &FIG_TYPE_TITLE_MEDIUM, title, 86, th->onSurface);
+    fig_marquee(f, a, &FIG_TYPE_TITLE_MEDIUM, title, FIG_REF_C, 86, 300, th->onSurface, titleFor);
     line(f, a, &FIG_TYPE_BODY_MEDIUM, artist, 124, th->onSurfaceVariant);
 
     const float able = on ? a : a * FIG_STATE_DISABLED;
@@ -185,10 +187,12 @@ static void on_frame(float dt)
 {
     springs();
     const bool tile = fig_now() - tileSeen < 0.3;
-    if (fig_locked() || (!tile && !fig_nav_showing(&MAIN) && !fig_nav_showing(&VOLUME))) return;
+    if (fig_locked() || (!tile && !fig_nav_showing(&MAIN) && !fig_nav_showing(&VOLUME))) { titleFor = 0; return; }
     fig_media_watch();
     fig_media_t m;
     const bool playing = get(&m) && m.playing;
+    if (strcmp(titleWas, m.title)) { snprintf(titleWas, sizeof titleWas, "%s", m.title); titleFor = 0; }
+    else titleFor += dt;
     if (wave.target != (playing ? 1 : 0)) {
         fig_spring_to(&wave, playing ? 1 : 0);
         fig_spring_to(&turn, turn.target + 1);
@@ -219,7 +223,7 @@ static const fig_screen_t MAIN = { .name = "music", .app = &MUSIC_APP, .time = t
 static const fig_screen_t VOLUME = { .name = "music volume", .app = &MUSIC_APP, .draw = draw_volume, .press = press_volume,
                                      .tap = tap_volume, .rotary = rotary };
 
-static const fig_tile_t TILE = { .draw = tile_draw, .tap = tile_tap, .full = true };
+static const fig_tile_t TILE = { .draw = tile_draw, .tap = tile_tap, .press = press, .full = true };
 
 const fig_app_t MUSIC_APP = { .id = "music", .name = "Music", .icon = FIG_ICON_MUSIC_NOTE, .icon_image = &MUSIC_ICON, .seed = 0x8AD7A7,
                               .seed_now = fig_system_seed, .on_open = on_open, .on_frame = on_frame, .tile = &TILE };

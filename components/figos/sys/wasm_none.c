@@ -9,4 +9,5 @@ const char *fig__wasm_uninstall(const char *id) { (void)id; return "installed ap
 void fig__wasm_phone(const void *m, int n) { (void)m; (void)n; }
 int fig__wasm_count(void) { return 0; }
 bool fig__wasm_is(const fig_app_t *a) { (void)a; return false; }
+bool fig__wasm_saved(const fig_app_t *a) { (void)a; return false; }
 void fig__wasm_console(const char *a, const char *rest) { (void)a; (void)rest; printf("@ERR app: installed apps aren't in this build\n"); }

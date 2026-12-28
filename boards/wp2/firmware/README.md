@@ -136,7 +136,7 @@ repository is Apache-2.0 (NOTICE).
   `message()` keeps the bundle id in the stock's entry (pack.py MESSAGE_CALL), and `phone_names.c` makes the name of it.
   The stock's per-app filter (Nothing X's switches) is held open by board.c:
   every app the phone sends is shown, so choose them on the phone.
-- **Music** (apps/music). Title, artist and the commands work over the stock's protocol. Artwork, the track's
+- **Music** (apps/music), only in a `FIGOS_MUSIC=1` build. Title, artist and the commands work over the stock's protocol. Artwork, the track's
   position and the volume's level need Watch Companion (CreepingEmeraldz/Applications), which sends them as "M1"
   messages on the stub's channel (components/figos/ui/media.c); while it does, commands go to it instead.
 - **Companion.** The stub answers BLE INFO as every FMC stub does: `StubVersion` (19) on slot `0xFE`, so FMC Companion

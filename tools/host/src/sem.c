@@ -119,6 +119,8 @@ static bool outside_glass(float x, float y)
 
 /// A text layer drawn with its box's top-left at (x, y), scaled by k: the box of its ink (coverage over a quarter) and
 /// how many of those pixels fall outside the glass (cut by it).
+static float textX0 = -1e9f, textX1 = 1e9f;          // a window text is clipped to (fig_marquee)
+void host_sem_text_window(float x0, float x1) { textX0 = x0; textX1 = x1; }
 static void host_sem_text_layer_body(const fig_text_layer_t *l, float x, float y, float k, float a)
 {
     if (!live() || !l || !l->cov || a <= 0.004f) return;
@@ -128,6 +130,7 @@ static void host_sem_text_layer_body(const fig_text_layer_t *l, float x, float y
         for (int i = 0; i < l->w; i++) {
             if (l->cov[j * l->w + i] < 64) continue;
             float px = x + (l->ox + i + 0.5f) * k, py = y + (l->oy + j + 0.5f) * k;
+            if (px < textX0 || px > textX1) continue;      // clipped away
             if (px < x0) x0 = px;
             if (px > x1) x1 = px;
             if (py < y0) y0 = py;

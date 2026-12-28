@@ -250,16 +250,17 @@ static bool link_poll(void)
     int n;
     while ((n = wp2_link_recv(line, sizeof line - 1)) > 0) {
         line[n] = 0;
+        if (n >= 3 && line[0] == 'M' && line[1] == '1') {   // Watch Companion's music (ui/media.c)
+            // (a piece of artwork changes nothing on screen until the last: no frame for each)
+            if (fig__media_phone(line, n)) any = true;
+            link_until = wp2_millis() + LINK_AWAKE_MS;
+            continue;
+        }
         any = true;
         if (n >= 2 && line[0] == 'R' && line[1] == '1') {   // the phone's services answering an app: no console line
             if (n == 11 && line[2] == 'T') phone_time((const uint8_t *)line + 3);
             else if (n == 4 && line[2] == 'F') wp2_find_answer(line[3]);
             else fig__wasm_phone(line, n);
-            link_until = wp2_millis() + LINK_AWAKE_MS;
-            continue;
-        }
-        if (n >= 3 && line[0] == 'M' && line[1] == '1') {   // Watch Companion's music (ui/media.c)
-            fig__media_phone(line, n);
             link_until = wp2_millis() + LINK_AWAKE_MS;
             continue;
         }

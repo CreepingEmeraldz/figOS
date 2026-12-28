@@ -20,6 +20,9 @@ static inline float gfx_ref(float v) { return v / FIG_REF_K; }      // panel px 
 /// The frame clip (gfx_frame_clip) and the text rows' clip (gfx_cov_clip) in panel pixels, for writers in panel pixels.
 bool gfx__frame_clip_px(int *x0, int *y0, int *x1, int *y1);
 void gfx__frame_clip_set_px(int x0, int y0, int x1, int y1);   // (what gfx_frame_clip_get gives back stays what was asked)
+/// The frame clip as one drawing's own window (scrolling text): unlike a frame's clip, "only what changed" goes on
+/// being tracked. Put the clip back after (gfx__window_px, or gfx_frame_clip_off when there was none).
+void gfx__window_px(int x0, int y0, int x1, int y1);
 void gfx__cov_clip_px(int *y0, int *y1);
 void gfx__cov_clip_set_px(int y0, int y1);   // (what gfx_cov_clip_get gives back stays what was asked)
 

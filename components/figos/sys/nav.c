@@ -29,6 +29,7 @@ extern const fig_screen_t FIG_SCREEN_FACE;
 static struct { const fig_screen_t *s; fig_enter_t how; float ox, oy, or_, sa; bool fade; } stack[MAXDEPTH];
 static void touch_drop_root(void);   // or_: an OPEN's icon;
                                                                                                 // sa: its ScrollAway offset
+static bool openCover;               // the OPEN_IN running is an app's: it isn't drawn until the disc is nearly the glass
 static float openX, openY, openR;   // fig_nav_open_from, for the next push
 static int depth;
 
@@ -171,6 +172,7 @@ void fig_nav_push(const fig_screen_t *s, fig_enter_t how)
     T.a = prev; T.b = s; T.tween = T.interactive = false;
     if (how == FIG_ENTER_OPEN) {
         T.k = T_OPEN_IN;
+        openCover = s->app && s->app != prev->app;
         fig_spring_init(&T.p, 0, OPEN_IN_SPEC, 0.0005f); fig_spring_to(&T.p, 1);
     } else if (how == FIG_ENTER_PUSH) {
         T.k = T_PUSH;
@@ -1182,6 +1184,25 @@ float nav_draw(const fig_xf_t *of, float oa, const char **leadOut)
         break;
     }
     case T_OPEN_IN: case T_OPEN_OUT: {
+        if (T.k == T_OPEN_IN && openCover) {
+            // an app opening, as a phone does when it's busy: black grows out of its icon, which goes to the middle;
+            // the app's own drawing waits for the last quarter and fades in there, so no slow first frame stalls the motion
+            float p = clamp01(T.p.value), g = clamp01(p / 0.75f), in = clamp01((p - 0.75f) / 0.25f);
+            float r0 = stack[depth - 1].or_, r = lerpf(r0, 234, g);
+            float cx = lerpf(stack[depth - 1].ox, 233, g), cy = lerpf(stack[depth - 1].oy, 233, g);
+            if (!covers_glass(cx, cy, r, 1)) under_disc(T.a, (fig_xf_t){ lerpf(1, 1.06f, g), 0, 0 }, lerpf(1, 0.1f, g), cx, cy, r, 1);
+            else black_disc_o(cx, cy, r, 1);
+            draw(T.b, FIG_XF_ID, in);
+            if (in < 1) {
+                const void *wasB = fig__blame_push(T.b->app);
+                cur_theme = nav_theme_of(T.b);
+                fig_app_icon(outer, outerA * (1 - in), T.b->app, cx, cy, lerpf(2 * r0 < 140 ? 2 * r0 : 140, 140, g));
+                cur_theme = NULL;
+                fig__blame_pop(wasB);
+            }
+            q = p;
+            break;
+        }
         // the app grows out of its icon (OPEN_IN, p 0 → 1) or goes back into it (OPEN_OUT, p 0 → 1 = gone): its scale
         // from the icon's radius to 1, its centre from the icon's to the screen's; invisible while small (alpha over
         // p 0.15–0.45 of the way open); the screen under grows to 1.06 and dims to 10 %

@@ -475,7 +475,7 @@ static const fig_tile_t NAME_TILE = { .title = NULL /* the app's name */,
     .on_button = start_pause /* NULL: on_open, grown out of the button */ };
 ```
 
-`.full = true`: the tile is the whole glass, as the app's screen (no title slot, no EdgeButton, every tap is `.tap`'s;
+`.press` (full tiles only) gets the finger down and up, for pressed states. `.full = true`: the tile is the whole glass, as the app's screen (no title slot, no EdgeButton, every tap is `.tap`'s;
 `apps/music`).
 
 A tap that opens the app: `fig_nav_open_from(x, y, r)` first, so it grows out of what was tapped (`apps/timer/timer.c`).
@@ -883,6 +883,7 @@ and expect `draw` to be called twice in a frame that changes after a rest.
 | Carousel, dot dial, twin wheels, mode dial, thermostat, completing ring, slice chart, cross pad | `fig_carousel_t`, `fig_dot_dial_t`, `fig_wheels_t`, `fig_mode_dial_t`, `fig_thermo_t`, `fig_ring_t`, `fig_slices_t`, `fig_pad_t` (`fig_circular.h`; below) |
 | ScrollIndicator, PageIndicator, LevelIndicator | `fig_scroll_indicator`, `fig_page_indicator`, `fig_level_indicator` (lists draw their own) |
 | LoadingIndicator (`fig_loading.h`) | every wait over about 0.5 s whose length isn't known: `fig_loading(f, a, cx, cy, FIG_LOADING_S/M/L, contained)` in `.draw_moving` only (never in `.draw`), `.moving_box` returning `fig_loading_box(cx, cy, size, b)`; words beside it say what it waits for ("Joining Home"), never "Loading"; contained in place of an icon's disc; a Link status screen: `fig_link_status_moving` / `fig_link_status_box` |
+| A line too long for its place | `fig_marquee(f, a, &FIG_TYPE_TITLE_MEDIUM, text, cx, cy, w, colour, seconds)`: still if it fits, else it scrolls round; count `seconds` in `on_frame` |
 | AlertDialog | `fig_alert_open(&(fig_alert_t){ .app = &NAME_APP, .icon = FIG_ICON_CLOSE, .title = "…", .text = "…", .on_confirm = yes, .on_dismiss = no })` |
 | ConfirmationDialog | `fig_confirm_show(true, "Done", &NAME_APP)` (replaces an open alert; 4 s or a tap) |
 | Close an app's alert unanswered | `fig_alert_put_away()` (its `.on_swiped` runs, as a swipe would) |
@@ -1444,6 +1445,9 @@ FIG_EXPORT(draw) void draw(void)                        // 466 × 466 coordinate
   `list_tap`; it is the OS's (Wear's list: crown, fling, shrinking rows). `fig_text_box` wraps and measures text.
 - The phone's calendar, reminders, web requests: `fig_phone_send` and `fig_phone_recv`, FMC Companion's RPC
   (`wasm-apps/agenda`). In a scenario `console watch phone`, then the replies with `console app phone HEX`.
+- An app without `frame` is unloaded 30 s after its screen goes (or when memory runs short). Its memory is kept packed
+  and put back the next time, so it opens where it was; `start()` runs again first. Sensor and IMU holds are not kept:
+  start them in `enter`. Closing it from the recent apps, an update or a restart starts it afresh.
 - No libc I/O: string.h and math.h link from wasi-sdk's libc, printf doesn't (`fig_itoa`, `fig_log`).
 - The rules above hold (colours from roles, type roles, never block, a still screen sends nothing, every screen in a
   scenario). A scenario installs it with `console app file PATH` (relative to tools/host); `tools/host/scenarios/

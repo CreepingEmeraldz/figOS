@@ -480,6 +480,12 @@ void gfx__frame_clip_set_px(int x0, int y0, int x1, int y1)
     shape__clip_apply();
 }
 void gfx_frame_clip_off(void) { fc_on = false; shape__clip_apply(); }
+void gfx__window_px(int x0, int y0, int x1, int y1)
+{
+    bool no = tl_no;
+    gfx__frame_clip_set_px(x0, y0, x1, y1);
+    tl_no = no;
+}
 bool gfx__frame_clip_px(int *x0, int *y0, int *x1, int *y1)
 {
     if (!fc_on) return false;
