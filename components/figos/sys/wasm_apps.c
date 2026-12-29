@@ -1088,7 +1088,8 @@ static bool t_top_press(slot_t *s) { uint32_t a[1] = { 0 }; return call(s, X_TOP
 static const char *t_edge_action(slot_t *s, int *icon, bool *tonal) { if (!s->edge[0] || s->trapped) return NULL; *icon = s->edgeIcon; return s->edge; }
 static void t_edge_tap(slot_t *s) { call(s, X_EDGE_TAP, 0, NULL); }
 // its top bar and the menu under it, for the slot whose screen is on top (one blind at a time)
-static slot_t *front(void) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && fig_nav_top() == &S[i].scr) return &S[i]; return NULL; }
+// The app whose screen is being drawn or called (recents pictures one that's no longer in front), else the one on top.
+static slot_t *front(void) { slot_t *s = slot_scr(fig_nav_current()); return s ? s : slot_scr(fig_nav_top()); }
 static fig_menu_t menus[MENUS];
 static char mtitle[MENUS][28];
 static int m_count(int m) { uint32_t a[1] = { (uint32_t)m }; slot_t *s = front(); int n = s && call(s, X_MENU_COUNT, 1, a) ? (int)a[0] : 0; return n < 0 ? 0 : n > MROWS ? MROWS : n; }
