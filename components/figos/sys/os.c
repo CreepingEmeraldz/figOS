@@ -279,8 +279,9 @@ void fig_screen_wake(void)
                                 // (ViewConfiguration); a deliberate double press of a device button comes back down
                                 // in ~100-200 ms, and the launcher should feel at once: 250 ms
 
-static struct { bool was, held, taken, used, power; double t0, tapped; const fig_screen_t *s; const fig_app_t *app; int by; } top;
-#define RECENTS_WINDOW 0.17            // from a release to the next press: the recent apps. One press waits this long
+static struct { bool was, held, taken, used, power, wait; double t0, tapped; const fig_screen_t *s; const fig_app_t *app; int by; } top;
+#define RECENTS_WINDOW 0.3             // from a release to the next press: the recent apps. One press acts at once, and
+#define RECENTS_WAIT 0.17              // the second goes over it; an app with its own top button is told only after this
 static struct { bool was, held, used; int presses; double t0, up; } bot;   // presses: 1 after a first press's release
 
 /// show_face (nav-model §1, §4.7): screens above the face go with the home motion; with none, from another page of the
@@ -313,6 +314,14 @@ static bool is_home(const fig_screen_t *s) { return s == &FIG_SCREEN_FACE || (fi
 
 /// A top press: what covers the screen goes first (the power menu, quick settings, a dialog); then the app's; then the
 /// system's switch.
+// An app's own use of the button can't be undone (a stopwatch started), so there the second press has to be waited for.
+static bool top_press_waits(void)
+{
+    const fig_screen_t *s = fig_nav_top();
+    if (!s->app || fig_power_menu_up() || fig_dialog_any() || fig_menu_up()) return false;
+    extern bool fig__wasm_no_top(const fig_screen_t *s);
+    return (s->top_press && !fig__wasm_no_top(s)) || s->app->on_top_press;
+}
 static void top_press(void)
 {
     if (fig_nav_moving()) fig_nav_settle();                                  // mid-motion: where it was going decides
@@ -464,7 +473,7 @@ static void buttons(double tn)
     if (locked) top.tapped = 0;
     if (on && !top.was) {
         top.t0 = tn; top.held = top.taken = top.power = false; top.used = locked; if (locked) wake(tn);
-        if (!top.used && top.tapped > 0 && tn - top.tapped <= RECENTS_WINDOW) {   // the second press: neither acts alone
+        if (!top.used && top.tapped > 0 && tn - top.tapped <= (top.wait ? RECENTS_WAIT : RECENTS_WINDOW)) {   // the second press
             top.tapped = 0; top.used = true; fig_sfx(FIG_SFX_CLICK); fig__recents_open();
         }
     }
@@ -476,10 +485,16 @@ static void buttons(double tn)
     }
     if (!on && top.was && !top.used) {
         if (top.held) { if (top.taken) top_hold_to_app(FIG_HOLD_UP); }
-        else if (board_top_twice_recents()) top.tapped = tn;   // not yet: a second press may come
+        else if (board_top_twice_recents()) {
+            top.tapped = tn;
+            if (!(top.wait = top_press_waits())) top_press();
+        }
         else top_press();
     }
-    if (!on && top.tapped > 0 && tn - top.tapped > RECENTS_WINDOW) { top.tapped = 0; top_press(); }   // it didn't
+    if (!on && top.tapped > 0 && tn - top.tapped > (top.wait ? RECENTS_WAIT : RECENTS_WINDOW)) {   // it didn't come
+        top.tapped = 0;
+        if (top.wait) top_press();
+    }
     top.was = on;
 
     // bottom

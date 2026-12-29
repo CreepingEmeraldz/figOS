@@ -990,6 +990,7 @@ static bool load(slot_t *s);
 static bool load_room(slot_t *s);
 
 static slot_t *slot_scr(const fig_screen_t *c) { for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used && c == &S[i].scr) return &S[i]; return NULL; }
+bool fig__wasm_no_top(const fig_screen_t *c) { slot_t *s = slot_scr(c); return s && !s->fn[X_TOP_PRESS]; }
 static void t_enter(slot_t *s) { s->edge[0] = 0; s->edgeIcon = -1; if (!s->inst) load_room(s); call(s, X_ENTER, 0, NULL); }
 static void t_step(slot_t *s, float dt) { uint32_t a[1] = { fbits(dt) }; call(s, X_STEP, 1, a); if (s->list) fig_list_step(s->list, dt); }
 static void t_draw(slot_t *s, const fig_xf_t *f, float a)

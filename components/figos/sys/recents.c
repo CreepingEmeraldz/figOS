@@ -270,6 +270,7 @@ void fig__recents_open(void)
     fig_dialogs_close_now();
     if (fig_menu_up()) fig_menu_close();
     picture_seen();                              // (the screen we leave, before it goes)
+    if (fig_nav_moving()) fig_nav_settle();      // (the first press's own way out may still be running)
     const fig_screen_t *old = fig_nav_top();
     fig_nav_jump(NULL);                          // nothing of an app's left on the stack: any of them can be closed
     fig_nav_push(&RECENTS, FIG_ENTER_RISE);
