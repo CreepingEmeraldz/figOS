@@ -864,36 +864,75 @@ void gfx_snap_release(void)              // the transition is over: its picture 
     heap_caps_free(lsnap); lsnap = NULL;
     heap_caps_free(lsnap_x); lsnap_x = NULL;
 }
-uint16_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx)
+// The screen is drawn a strip at a time (clipped to it, as a retained frame is), each shrunk before the next: a whole
+// frame is 650 KB in one block, which the watch usually can't spare with apps loaded. The picture is kept packed: n + 1
+// row offsets, then each row as runs of (length, r, g, b). A screen is mostly black and flat colour, so that is a small
+// part of the n × n × 3 it shows.
+#define THUMB_MAX 256
+uint8_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx)
 {
-    if (probing || lsnap_on || n <= 0) return NULL;
-    uint16_t *px = heap_caps_malloc((size_t)n * n * 2, MALLOC_CAP_SPIRAM);
-    uint8_t *full = px ? heap_caps_calloc(1, FIG_W * FIG_H * 3 + 16, MALLOC_CAP_SPIRAM) : NULL;
-    if (!full) { heap_caps_free(px); return NULL; }
-    uint8_t *was = fb; const bool wasFc = fc_on, wasHold = hz_hold;
-    fb = full; fc_on = false; hz_hold = true;
-    clip_reset(); shape__clip_apply();
-    draw(ctx);
-    fb = was; fc_on = wasFc; hz_hold = wasHold;
-    nraw = 0;
-    clip_reset(); shape__clip_apply();
-    for (int j = 0; j < n; j++) {
-        const int y0 = j * FIG_H / n, y1 = (j + 1) * FIG_H / n > y0 ? (j + 1) * FIG_H / n : y0 + 1;
-        for (int i = 0; i < n; i++) {
-            const int x0 = i * FIG_W / n, x1 = (i + 1) * FIG_W / n > x0 ? (i + 1) * FIG_W / n : x0 + 1;
-            unsigned r = 0, g = 0, b = 0, k = 0;
-            for (int y = y0; y < y1; y++)
-                for (const uint8_t *p = full + (y * FIG_W + x0) * 3, *e = p + (x1 - x0) * 3; p < e; p += 3, k++) { r += p[0]; g += p[1]; b += p[2]; }
-            px[j * n + i] = (uint16_t)(((r / k) >> 3) << 11 | ((g / k) >> 2) << 5 | ((b / k) >> 3));
+    if (probing || lsnap_on || n <= 0 || n > FIG_H || n > THUMB_MAX) return NULL;
+    size_t cap = 16 * 1024, len = (size_t)(n + 1) * 4;
+    uint8_t *px = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
+    if (!px) return NULL;
+    bool full = false;                               // no memory for more of it: given up
+    int rows = 128;                                  // a strip's height: less when memory is short
+    uint8_t *strip = NULL;
+    for (; !strip && rows >= 16; rows /= 2) {
+        strip = heap_caps_malloc((size_t)FIG_W * (rows + 4) * 3 + 16, MALLOC_CAP_SPIRAM);
+        if (strip) break;
+    }
+    if (!strip) { heap_caps_free(px); return NULL; }
+    uint8_t *was = fb;
+    const bool wasFc = fc_on, wasHold = hz_hold, wasNo = tl_no, wasRetain = retain;
+    const rect_t wasClip = fc;
+    hz_hold = true;
+    for (int j = 0, end; j < n; j = end) {           // the thumbnail's rows j … end − 1 come from one strip
+        const int from = j * FIG_H / n & ~1;
+        for (end = j + 1; end < n && (end + 1) * FIG_H / n - from <= rows; end++) {}
+        const int to = (end * FIG_H / n + 1) & ~1;
+        memset(strip, 0, (size_t)FIG_W * (to - from) * 3);
+        fb = strip - (size_t)from * FIG_W * 3;       // (only rows from … to are written: the frame clip)
+        gfx__frame_clip_set_px(0, from, FIG_W, to);
+        draw(ctx);
+        for (int v = j; v < end && !full; v++) {
+            uint8_t line[THUMB_MAX * 3];
+            const int y0 = v * FIG_H / n, y1 = (v + 1) * FIG_H / n > y0 ? (v + 1) * FIG_H / n : y0 + 1;
+            for (int i = 0; i < n; i++) {
+                const int x0 = i * FIG_W / n, x1 = (i + 1) * FIG_W / n > x0 ? (i + 1) * FIG_W / n : x0 + 1;
+                unsigned r = 0, g = 0, b = 0, k = 0;
+                for (int y = y0; y < y1; y++)
+                    for (const uint8_t *p = strip + ((y - from) * FIG_W + x0) * 3, *e = p + (x1 - x0) * 3; p < e; p += 3, k++) { r += p[0]; g += p[1]; b += p[2]; }
+                uint8_t *q = line + i * 3;
+                q[0] = (uint8_t)(r / k); q[1] = (uint8_t)(g / k); q[2] = (uint8_t)(b / k);
+            }
+            if (cap - len < (size_t)n * 4) {             // (a row's worst: every pixel its own run)
+                uint8_t *more = heap_caps_realloc(px, cap * 2, MALLOC_CAP_SPIRAM);
+                if (!more) { full = true; break; }
+                px = more; cap *= 2;
+            }
+            ((uint32_t *)px)[v] = (uint32_t)len;
+            for (int i = 0, run; i < n; i += run) {
+                for (run = 1; i + run < n && run < 255 && !memcmp(line + i * 3, line + (i + run) * 3, 3); run++) {}
+                px[len++] = (uint8_t)run;
+                memcpy(px + len, line + i * 3, 3);
+                len += 3;
+            }
         }
     }
-    heap_caps_free(full);
-    return px;
+    fb = was; fc_on = wasFc; fc = wasClip; hz_hold = wasHold; tl_no = wasNo; retain = wasRetain;
+    nraw = 0;
+    clip_reset(); shape__clip_apply();
+    heap_caps_free(strip);
+    if (full) { heap_caps_free(px); return NULL; }
+    ((uint32_t *)px)[n] = (uint32_t)len;
+    uint8_t *fit = heap_caps_realloc(px, len, MALLOC_CAP_SPIRAM);
+    return fit ? fit : px;
 }
 
-// three channels of an RGB565 pixel spread out in a word, so all weigh at once (5 bits of weight)
-static inline uint32_t spread565(uint16_t p) { return (p | (uint32_t)p << 16) & 0x07E0F81F; }
-void gfx_thumb_blit(const uint16_t *px, int n, uint32_t id, float cx, float cy, float r, float a)
+// The disc out of the picture, nearest pixel: a card's size at rest is the picture's own, so it is a plain copy there, and a
+// moving frame pays little more
+void gfx_thumb_blit(const uint8_t *px, int n, uint32_t id, float cx, float cy, float r, float a)
 {
     cx = gfx_px(cx); cy = gfx_px(cy); r = gfx_px(r);
     int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
@@ -905,7 +944,9 @@ void gfx_thumb_blit(const uint16_t *px, int n, uint32_t id, float cx, float cy, 
     if (y0 < cov_y0) y0 = cov_y0;
     if (y1 > cov_y1) y1 = cov_y1;
     if (fc_on) { if (y0 < fc.y0) y0 = fc.y0; if (y1 > fc.y1) y1 = fc.y1; }
-    const int32_t step = (int32_t)(65536.0f * n / (2 * r)), top = (n - 1) << 16;
+    const int32_t step = (int32_t)(65536.0f * n / (2 * r)), top = (n << 16) - 1;
+    uint8_t line[THUMB_MAX * 3];                             // the picture's row last unpacked
+    int have = -1;
     for (int y = y0; y < y1; y++) {
         const float dy = y + 0.5f - cy, h2 = (r + 0.5f) * (r + 0.5f) - dy * dy;
         if (h2 <= 0) continue;
@@ -917,32 +958,45 @@ void gfx_thumb_blit(const uint16_t *px, int n, uint32_t id, float cx, float cy, 
         if (fc_on) { if (x0 < fc.x0) x0 = fc.x0; if (x1 > fc.x1) x1 = fc.x1; }
         if (x0 >= x1) continue;
         gfx_touch(x0, y, x1, y + 1);
-        int32_t fy = (int32_t)((dy + r) * step) - 32768;
+        int32_t fy = (int32_t)((dy + r) * step);
         fy = fy < 0 ? 0 : fy > top ? top : fy;
-        const uint16_t *r0 = px + (fy >> 16) * n, *r1 = (fy >> 16) + 1 < n ? r0 + n : r0;
-        const uint32_t wy = (fy >> 11) & 31;
-        int32_t fx = (int32_t)((x0 + 0.5f - cx + r) * step) - 32768;
-        // fully inside between the edge pixels: only those pay a square root
+        if (have != fy >> 16) {
+            have = fy >> 16;
+            const uint32_t *at = (const uint32_t *)px;
+            uint8_t *q = line;
+            for (const uint8_t *s = px + at[have], *e = px + at[have + 1]; s < e; s += 4)
+                for (int k = s[0]; k > 0; k--, q += 3) { q[0] = s[1]; q[1] = s[2]; q[2] = s[3]; }
+        }
+        const uint8_t *row = line;
+        const int32_t fx0 = (int32_t)((x0 + 0.5f - cx + r) * step);
+        // fully inside between in0 and in1: only the edge's pixels pay a square root
         const float hin2 = (r - 0.5f) * (r - 0.5f) - dy * dy, hin = hin2 > 0 ? sqrtf(hin2) : 0;
-        const int in0 = (int)ceilf(cx - hin - 0.5f), in1 = (int)floorf(cx + hin - 0.5f);
-        uint8_t *d = fb + (y * FIG_W + x0) * 3;
-        for (int x = x0; x < x1; x++, d += 3, fx += step) {
-            int w = A;
-            if (x < in0 || x > in1) {
-                const float dx = x + 0.5f - cx, cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
-                if (cov <= 0) continue;
-                if (cov < 1) w = (int)(A * cov);
+        int in0 = (int)ceilf(cx - hin - 0.5f), in1 = (int)floorf(cx + hin - 0.5f) + 1;
+        if (in0 < x0) in0 = x0;
+        if (in1 > x1) in1 = x1;
+        if (in1 < in0) in1 = in0 = x1;
+        for (int x = x0; x < x1; x++) {
+            if (x == in0 && in1 > in0) {                     // the inside, as a run
+                int32_t fx = fx0 + (x - x0) * step;
+                uint8_t *d = fb + (y * FIG_W + x) * 3;
+                int len = in1 - in0;
+                if (A == 256 && step > 65280 && step < 65792 && fx >= 0 && (fx >> 16) + len <= n)
+                    memcpy(d, row + (fx >> 16) * 3, (size_t)len * 3);
+                else for (; len > 0; len--, d += 3, fx += step) {
+                    const uint8_t *s = row + (fx < 0 ? 0 : fx > top ? top >> 16 : fx >> 16) * 3;
+                    if (A == 256) { d[0] = s[0]; d[1] = s[1]; d[2] = s[2]; }
+                    else for (int k = 0; k < 3; k++) d[k] = (uint8_t)(d[k] + (((s[k] - d[k]) * A) >> 8));
+                }
+                x = in1 - 1;
+                continue;
             }
-            const int32_t sx = fx < 0 ? 0 : fx > top ? top : fx;
-            const int i = sx >> 16, i1 = i + 1 < n ? i + 1 : i;
-            const uint32_t wx = (sx >> 11) & 31;
-            const uint32_t a0 = (spread565(r0[i]) * (32 - wx) + spread565(r0[i1]) * wx) >> 5 & 0x07E0F81F;
-            const uint32_t a1 = (spread565(r1[i]) * (32 - wx) + spread565(r1[i1]) * wx) >> 5 & 0x07E0F81F;
-            const uint32_t v = (a0 * (32 - wy) + a1 * wy) >> 5 & 0x07E0F81F;
-            const unsigned R = (v >> 11) & 31, G = v >> 21, B = v & 31;
-            const int c[3] = { (int)(R << 3 | R >> 2), (int)(G << 2 | G >> 4), (int)(B << 3 | B >> 2) };
-            if (w >= 256) { d[0] = (uint8_t)c[0]; d[1] = (uint8_t)c[1]; d[2] = (uint8_t)c[2]; }
-            else for (int k = 0; k < 3; k++) d[k] = (uint8_t)(d[k] + (((c[k] - d[k]) * w) >> 8));
+            const float dx = x + 0.5f - cx, cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
+            if (cov <= 0) continue;
+            const int w = cov < 1 ? (int)(A * cov) : A;
+            const int32_t fx = fx0 + (x - x0) * step;
+            const uint8_t *s = row + (fx < 0 ? 0 : fx > top ? top >> 16 : fx >> 16) * 3;
+            uint8_t *d = fb + (y * FIG_W + x) * 3;
+            for (int k = 0; k < 3; k++) d[k] = (uint8_t)(d[k] + (((s[k] - d[k]) * w) >> 8));
         }
     }
 }

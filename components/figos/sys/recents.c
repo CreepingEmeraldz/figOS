@@ -21,12 +21,12 @@
 #define NRECENT 8
 #define NCARDS 16
 #define CLOSE_DY 90.0f                 // a card swiped up this far closes
-#define NSHOT 6                        // pictures kept (PSRAM, 105 KB each), the longest unused giving way
-#define SHOT_PX 232
+#define NSHOT NRECENT                  // pictures kept (PSRAM, packed: flat screens, small), the longest unused giving way
+#define SHOT_PX 224                    // the middle card's own width, so it is copied as it is at rest
 
 static const fig_app_t *recent[NRECENT];     // newest first
 static const fig_app_t *cards[NCARDS];
-static struct { const fig_app_t *app; uint16_t *px; uint32_t id; } shots[NSHOT];   // id: newest is highest
+static struct { const fig_app_t *app; uint8_t *px; uint32_t id; } shots[NSHOT];   // id: newest is highest
 static uint32_t shotN;
 static const fig_screen_t *seen;             // the app's screen in front, to picture when it's left
 static int ncards, sel;
@@ -59,9 +59,13 @@ static void drop_shot(const fig_app_t *app)
     int i = shot_of(app);
     if (i >= 0) { heap_caps_free(shots[i].px); shots[i].px = NULL; shots[i].app = NULL; }
 }
-void fig__recents_let_go(void)
+bool fig__recents_let_go(void)
 {
-    for (int i = 0; i < NSHOT; i++) if (shots[i].px) drop_shot(shots[i].app);
+    int old = -1;
+    for (int i = 0; i < NSHOT; i++) if (shots[i].px && (old < 0 || shots[i].id < shots[old].id)) old = i;
+    if (old < 0) return false;
+    drop_shot(shots[old].app);
+    return true;
 }
 
 static void draw_screen(void *ctx) { fig__nav_draw_screen(ctx); }
@@ -75,7 +79,7 @@ static void picture_seen(void)
         at = 0;
         for (int i = 1; i < NSHOT; i++) if (!shots[i].px || (shots[at].px && shots[i].id < shots[at].id)) at = i;
     }
-    uint16_t *px = gfx_thumb_take(SHOT_PX, draw_screen, (void *)s);
+    uint8_t *px = gfx_thumb_take(SHOT_PX, draw_screen, (void *)s);
     if (!px) return;                                     // no memory: the last one, or the icon
     heap_caps_free(shots[at].px);
     shots[at].app = s->app; shots[at].px = px; shots[at].id = ++shotN;
@@ -127,7 +131,6 @@ static void card(const fig_xf_t *f, float a, int i, float x, float y, float r, f
         fig_app_icon(f, a, cards[i], x, y, r * 0.9f);
         return;
     }
-    fig_circle(f, x, y, r, th->surfaceContainerLow, a);
     gfx_thumb_blit(shots[at].px, SHOT_PX, shots[at].id, FIG_X(f, x), FIG_Y(f, y), r * f->k, a);
     fig_circle(f, x, y - r, r * 0.24f, th->surfaceContainerHigh, a);                   // whose it is, on its top rim
     fig_app_icon(f, a, cards[i], x, y - r, r * 0.4f);

@@ -1141,7 +1141,7 @@ static void t_open(slot_t *s) { fig_nav_push(&s->scr, FIG_ENTER_PUSH); }
 static void make_room(void);
 static void t_frame(slot_t *s, float dt)
 {
-    if (s->room == 1) { make_room(); s->room = 2; }
+    if (s->room == 1) { make_room(); fig__recents_let_go(); s->room = 2; }
     if (s->trapped || s->closeReq) {                 // close it here, on the frame loop (never inside a draw)
         if (fig_nav_moving()) return;                 // (a transition: nav takes no back now; the next frame)
         bool trapped = s->trapped;
@@ -1397,7 +1397,6 @@ static void rest(slot_t *s)
 /// and the text cache (both made again as they're needed). Never inside a draw: a layer being drawn may be in that cache.
 static void make_room(void)
 {
-    fig__recents_let_go();                             // (the recent apps' pictures give way to apps)
     for (int i = 0; S && i < FIG_WASM_MAX; i++) rest(&S[i]);
     fig__face_pictures_free();
     text_flush();
@@ -1406,7 +1405,10 @@ static bool load_room(slot_t *s)
 {
     if (load(s) || !s->noMem) return s->inst != NULL;
     make_room();
-    return load(s);
+    // the recent apps' pictures go last, the oldest first, one at a time until it fits
+    bool ok = load(s);
+    while (!ok && s->noMem && fig__recents_let_go()) ok = load(s);
+    return ok;
 }
 
 static slot_t *slot_app(const fig_app_t *a) { return fig__wasm_is(a) ? (slot_t *)((char *)a - offsetof(slot_t, app)) : NULL; }
@@ -1569,7 +1571,7 @@ const char *fig__wasm_install(const uint8_t *bytes, uint32_t size, uint32_t vers
         t.m = m;
         const char *bad = NO_MEM;
         for (int k = 0; k < 2 && bad == NO_MEM; k++) {
-            if (k) make_room();
+            if (k) { make_room(); while (fig__recents_let_go()) {} }
             uint8_t *c = heap_caps_malloc(size, MALLOC_CAP_SPIRAM);
             if (!c) continue;
             memcpy(c, bytes, size);
