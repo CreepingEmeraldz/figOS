@@ -110,6 +110,7 @@ shot tiles-add-page
 tap 233 200
 wait 1.0
 expect screen tile app
+expect no-text Stopwatch
 shot tile-apps
 tap 233 200
 wait 1.0
@@ -118,4 +119,4 @@ expect setting tile.n 1
 shot tile-chosen
 tap 233 233
 wait 1.0
-expect app stopwatch
+expect app timer
