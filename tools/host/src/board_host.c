@@ -1,6 +1,7 @@
 // The board, Wi-Fi, audio, settings and console as the host harness plays them: the panel is a buffer the firmware's
 // own RGB565 bands land in; touch, buttons and motion come from the scenario (host.c). An app's own services (its own
 // network client) are played by its host extension (host_ext.h).
+#include "fig_hw.h"
 #include "logring.h"
 #include <stdlib.h>
 #include <math.h>
@@ -194,6 +195,7 @@ void board_lcd_sync(void) {}
 // the CrowPanel's knob press is its top button (the OS's input map: design/os/multi-size.md D2)
 bool board_top(void) { return host_in.top || host_in.knob_down; }
 bool board_bottom(void) { return host_in.bottom; }
+bool board_top_twice_recents(void) { return (board_caps() & FIG_HW_PHONE) != 0; }   // (the watch: --profile cmf-watch-pro-2)
 int board_auto_brightness(int set)   // the watch profile has a light sensor
 {
     static int on = 1;

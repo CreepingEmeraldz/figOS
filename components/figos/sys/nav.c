@@ -946,6 +946,14 @@ static void picture(const fig_screen_t *s, float k, float a)
     gfx_snap_blit(k, 0, 0, a, 0, 0, 0, 0);
     nav_prof_add("stepping back (picture)", t0);
 }
+void fig__nav_draw_screen(const fig_screen_t *s)
+{
+    const fig_xf_t *was = outer; const float wasA = outerA;
+    static const fig_xf_t id = { 1, 0, 0 };
+    outer = &id; outerA = 1;
+    draw(s, FIG_XF_ID, 1);
+    outer = was; outerA = wasA;
+}
 /// The black disc covers the whole glass (opaque): what's under it can't show.
 static bool covers_glass(float cx, float cy, float r, float al) { return al >= 0.95f && hypotf(cx - 233, cy - 233) + 233 <= r; }
 

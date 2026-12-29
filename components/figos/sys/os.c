@@ -31,6 +31,7 @@
 #include "fig_store.h"
 #include "store.h"
 #include "logring.h"
+#include "recents.h"
 #include "recovery.h"
 #include "fig_home.h"
 #include "fig_notify.h"
@@ -122,6 +123,9 @@ uint32_t fig_app_seed(const fig_app_t *app) { return !app ? fig_system_seed() : 
 
 static uint32_t systemSeed;             // the setting "seed" (0: none, the face's colour)
 uint32_t fig_system_seed(void) { return systemSeed ? systemSeed : fig__face_seed(); }
+
+// (a board whose crown or top button, pressed twice, shows the recent apps)
+__attribute__((weak)) bool board_top_twice_recents(void) { return false; }
 
 static double t0;
 double fig_now(void) { return esp_timer_get_time() / 1e6 - t0; }
@@ -275,7 +279,8 @@ void fig_screen_wake(void)
                                 // (ViewConfiguration); a deliberate double press of a device button comes back down
                                 // in ~100-200 ms, and the launcher should feel at once: 250 ms
 
-static struct { bool was, held, taken, used, power; double t0; const fig_screen_t *s; const fig_app_t *app; int by; } top;
+static struct { bool was, held, taken, used, power; double t0, tapped; const fig_screen_t *s; const fig_app_t *app; int by; } top;
+#define RECENTS_WINDOW 0.17            // from a release to the next press: the recent apps. One press waits this long
 static struct { bool was, held, used; int presses; double t0, up; } bot;   // presses: 1 after a first press's release
 
 /// show_face (nav-model §1, §4.7): screens above the face go with the home motion; with none, from another page of the
@@ -428,6 +433,9 @@ static void screen_timer(double tn, bool input)
     dim(idle >= after - DIM_S);
 }
 
+/// A crown press waiting to see whether it is one of two: the board mustn't sleep on it.
+bool fig__top_waiting(void) { return top.tapped > 0; }
+
 static void buttons(double tn)
 {
     if (fig_resetting()) {                            // a reset runs: a press only turns the screen on
@@ -453,7 +461,13 @@ static void buttons(double tn)
     }
     // top
     bool on = board_top();
-    if (on && !top.was) { top.t0 = tn; top.held = top.taken = top.power = false; top.used = locked; if (locked) wake(tn); }
+    if (locked) top.tapped = 0;
+    if (on && !top.was) {
+        top.t0 = tn; top.held = top.taken = top.power = false; top.used = locked; if (locked) wake(tn);
+        if (!top.used && top.tapped > 0 && tn - top.tapped <= RECENTS_WINDOW) {   // the second press: neither acts alone
+            top.tapped = 0; top.used = true; fig_sfx(FIG_SFX_CLICK); fig__recents_open();
+        }
+    }
     if (on && !top.used && !top.held && tn - top.t0 >= TOP_HOLD) { top.held = true; top.taken = top_hold_to_app(FIG_HOLD_DOWN); }
     // a knob's long press (its board has no reachable bottom button: the CrowPanel's BOOT is on its back): the power
     // menu, when the app in front didn't take the hold
@@ -462,8 +476,10 @@ static void buttons(double tn)
     }
     if (!on && top.was && !top.used) {
         if (top.held) { if (top.taken) top_hold_to_app(FIG_HOLD_UP); }
+        else if (board_top_twice_recents()) top.tapped = tn;   // not yet: a second press may come
         else top_press();
     }
+    if (!on && top.tapped > 0 && tn - top.tapped > RECENTS_WINDOW) { top.tapped = 0; top_press(); }   // it didn't
     top.was = on;
 
     // bottom
@@ -491,7 +507,7 @@ static void buttons(double tn)
 // ----- the developer kit's board commands (the simulator's words): info, open APP, home -----
 // They run on the console's task; open and home are handed to the frame loop.
 
-static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake, 8 faces
+static volatile int devReq;                      // 1 open (devApp), 2 home, 3 tour, 4 notify, 5 face, 6 lock, 7 wake, 8 faces, 9 recents
 static const fig_app_t *volatile devApp;
 
 static void cmd_info(const char *a, const char *b)
@@ -536,6 +552,7 @@ static void cmd_heap(const char *a, const char *b)
     printf("\n");
 }
 #endif
+static void cmd_recents(const char *a, const char *b) { (void)a; (void)b; devReq = 9; printf("@OK recents\n"); }
 static void cmd_open(const char *a, const char *b)
 {
     for (int i = 0; a && i < napps; i++)
@@ -595,6 +612,7 @@ static void dev_requests(double tn)
     if (r == 8) { extern void fig__face_list(void); fig__face_list(); return; }     // (the screen stays as it is)
     wake(tn);
     if (r == 7) return;
+    if (r == 9) { fig__recents_open(); return; }
     if (r == 5) { fig__face_command(devFace); return; }
     if (r == 4) {
         char *bar = strchr(devNote, '|');
@@ -871,6 +889,7 @@ static void frame(float dt, double tn)
     { extern void fig__rotary_step_begin(void); fig__rotary_step_begin(); }   // what steps now offers itself to the knob
     listMoves = false;
     nav_step(dt);
+    fig__recents_frame();                          // (after it: a screen just left is pictured as it was)
     fig__menu_step(dt);
     fig_dialog_step(dt);
     fig_notify_step(dt);
@@ -1224,6 +1243,7 @@ void fig_run(void)
     { extern void hwinfo_init(void); hwinfo_init(); }   // flash, i2c, rtc, flashbench (design/os/foundation.md)
     fig_console_add("info", cmd_info);
     fig_console_add("open", cmd_open);
+    fig_console_add("recents", cmd_recents);
     fig_console_add("home", cmd_home);
     fig_console_add("tour", cmd_tour);
     fig_console_add("lock", cmd_lock);

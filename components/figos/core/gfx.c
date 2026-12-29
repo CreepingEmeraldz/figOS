@@ -864,6 +864,89 @@ void gfx_snap_release(void)              // the transition is over: its picture 
     heap_caps_free(lsnap); lsnap = NULL;
     heap_caps_free(lsnap_x); lsnap_x = NULL;
 }
+uint16_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx)
+{
+    if (probing || lsnap_on || n <= 0) return NULL;
+    uint16_t *px = heap_caps_malloc((size_t)n * n * 2, MALLOC_CAP_SPIRAM);
+    uint8_t *full = px ? heap_caps_calloc(1, FIG_W * FIG_H * 3 + 16, MALLOC_CAP_SPIRAM) : NULL;
+    if (!full) { heap_caps_free(px); return NULL; }
+    uint8_t *was = fb; const bool wasFc = fc_on, wasHold = hz_hold;
+    fb = full; fc_on = false; hz_hold = true;
+    clip_reset(); shape__clip_apply();
+    draw(ctx);
+    fb = was; fc_on = wasFc; hz_hold = wasHold;
+    nraw = 0;
+    clip_reset(); shape__clip_apply();
+    for (int j = 0; j < n; j++) {
+        const int y0 = j * FIG_H / n, y1 = (j + 1) * FIG_H / n > y0 ? (j + 1) * FIG_H / n : y0 + 1;
+        for (int i = 0; i < n; i++) {
+            const int x0 = i * FIG_W / n, x1 = (i + 1) * FIG_W / n > x0 ? (i + 1) * FIG_W / n : x0 + 1;
+            unsigned r = 0, g = 0, b = 0, k = 0;
+            for (int y = y0; y < y1; y++)
+                for (const uint8_t *p = full + (y * FIG_W + x0) * 3, *e = p + (x1 - x0) * 3; p < e; p += 3, k++) { r += p[0]; g += p[1]; b += p[2]; }
+            px[j * n + i] = (uint16_t)(((r / k) >> 3) << 11 | ((g / k) >> 2) << 5 | ((b / k) >> 3));
+        }
+    }
+    heap_caps_free(full);
+    return px;
+}
+
+// three channels of an RGB565 pixel spread out in a word, so all weigh at once (5 bits of weight)
+static inline uint32_t spread565(uint16_t p) { return (p | (uint32_t)p << 16) & 0x07E0F81F; }
+void gfx_thumb_blit(const uint16_t *px, int n, uint32_t id, float cx, float cy, float r, float a)
+{
+    cx = gfx_px(cx); cy = gfx_px(cy); r = gfx_px(r);
+    int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
+    if (!px || A <= 0 || r < 1) return;
+    gfx_op(cx - r, cy - r, cx + r, cy + r);
+    { float v[4] = { cx, cy, r, a }; gfx_hash_f(202, v, 4); gfx_hash_bytes(&id, sizeof id); }
+    if (gfx_op_skip()) return;
+    int y0 = (int)floorf(cy - r), y1 = (int)ceilf(cy + r);
+    if (y0 < cov_y0) y0 = cov_y0;
+    if (y1 > cov_y1) y1 = cov_y1;
+    if (fc_on) { if (y0 < fc.y0) y0 = fc.y0; if (y1 > fc.y1) y1 = fc.y1; }
+    const int32_t step = (int32_t)(65536.0f * n / (2 * r)), top = (n - 1) << 16;
+    for (int y = y0; y < y1; y++) {
+        const float dy = y + 0.5f - cy, h2 = (r + 0.5f) * (r + 0.5f) - dy * dy;
+        if (h2 <= 0) continue;
+        const float h = sqrtf(h2);
+        int x0 = (int)floorf(cx - h), x1 = (int)ceilf(cx + h), gx0, gx1;
+        shape_round_inset(y, &gx0, &gx1);                    // the glass
+        if (x0 < gx0) x0 = gx0;
+        if (x1 > gx1) x1 = gx1;
+        if (fc_on) { if (x0 < fc.x0) x0 = fc.x0; if (x1 > fc.x1) x1 = fc.x1; }
+        if (x0 >= x1) continue;
+        gfx_touch(x0, y, x1, y + 1);
+        int32_t fy = (int32_t)((dy + r) * step) - 32768;
+        fy = fy < 0 ? 0 : fy > top ? top : fy;
+        const uint16_t *r0 = px + (fy >> 16) * n, *r1 = (fy >> 16) + 1 < n ? r0 + n : r0;
+        const uint32_t wy = (fy >> 11) & 31;
+        int32_t fx = (int32_t)((x0 + 0.5f - cx + r) * step) - 32768;
+        // fully inside between the edge pixels: only those pay a square root
+        const float hin2 = (r - 0.5f) * (r - 0.5f) - dy * dy, hin = hin2 > 0 ? sqrtf(hin2) : 0;
+        const int in0 = (int)ceilf(cx - hin - 0.5f), in1 = (int)floorf(cx + hin - 0.5f);
+        uint8_t *d = fb + (y * FIG_W + x0) * 3;
+        for (int x = x0; x < x1; x++, d += 3, fx += step) {
+            int w = A;
+            if (x < in0 || x > in1) {
+                const float dx = x + 0.5f - cx, cov = r + 0.5f - sqrtf(dx * dx + dy * dy);
+                if (cov <= 0) continue;
+                if (cov < 1) w = (int)(A * cov);
+            }
+            const int32_t sx = fx < 0 ? 0 : fx > top ? top : fx;
+            const int i = sx >> 16, i1 = i + 1 < n ? i + 1 : i;
+            const uint32_t wx = (sx >> 11) & 31;
+            const uint32_t a0 = (spread565(r0[i]) * (32 - wx) + spread565(r0[i1]) * wx) >> 5 & 0x07E0F81F;
+            const uint32_t a1 = (spread565(r1[i]) * (32 - wx) + spread565(r1[i1]) * wx) >> 5 & 0x07E0F81F;
+            const uint32_t v = (a0 * (32 - wy) + a1 * wy) >> 5 & 0x07E0F81F;
+            const unsigned R = (v >> 11) & 31, G = v >> 21, B = v & 31;
+            const int c[3] = { (int)(R << 3 | R >> 2), (int)(G << 2 | G >> 4), (int)(B << 3 | B >> 2) };
+            if (w >= 256) { d[0] = (uint8_t)c[0]; d[1] = (uint8_t)c[1]; d[2] = (uint8_t)c[2]; }
+            else for (int k = 0; k < 3; k++) d[k] = (uint8_t)(d[k] + (((c[k] - d[k]) * w) >> 8));
+        }
+    }
+}
+
 // pixels x0…x1 of a frame row from the picture's row srow, at weight w (0…256): sx is x0's source x (16.16), step a pixel's.
 // Only the drawn part [ex0, ex1) is read, and nothing is written where it's black (the frame is)
 static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t sx, int32_t step, int ex0, int ex1, uint32_t w)

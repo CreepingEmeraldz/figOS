@@ -35,6 +35,7 @@
 #include "figos.h"
 #include "fig_icons.h"
 #include "fig_wasm.h"
+#include "recents.h"
 #include "face.h"
 #include "recovery.h"
 #include "settings.h"
@@ -1395,6 +1396,7 @@ static void rest(slot_t *s)
 /// and the text cache (both made again as they're needed). Never inside a draw: a layer being drawn may be in that cache.
 static void make_room(void)
 {
+    fig__recents_let_go();                             // (the recent apps' pictures give way to apps)
     for (int i = 0; S && i < FIG_WASM_MAX; i++) rest(&S[i]);
     fig__face_pictures_free();
     text_flush();
@@ -1680,6 +1682,20 @@ const char *fig__wasm_uninstall(const char *id)
 }
 
 int fig__wasm_count(void) { int k = 0; for (int i = 0; S && i < FIG_WASM_MAX; i++) if (S[i].used) k++; return k; }
+size_t fig__wasm_bytes(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    if (!s || !s->inst) return 0;
+    wasm_memory_inst_t mem = wasm_runtime_get_default_memory(s->inst);
+    return s->m.size + STACK + (mem ? (size_t)wasm_memory_get_cur_page_count(mem) * 65536 : 0);
+}
+void fig__wasm_close(const fig_app_t *a)
+{
+    slot_t *s = slot_app(a);
+    if (!s || !s->inst || fig_nav_on_stack(&s->scr) || fig_face_app() == a) return;
+    s->loadReq = false;
+    unload(s);
+}
 bool fig__wasm_is(const fig_app_t *a) { return S && a && (const void *)a >= (const void *)S && (const void *)a < (const void *)(S + FIG_WASM_MAX); }
 
 // ----- the console: `app list`, `app remove ID`, and an install in pieces from the computer
