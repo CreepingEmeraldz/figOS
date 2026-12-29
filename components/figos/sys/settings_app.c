@@ -141,7 +141,10 @@ static rows_t *Sp;                        // PSRAM
 extern const fig_screen_t FIG_SCREEN_VOLUME, FIG_SCREEN_BRIGHTNESS, FIG_SCREEN_BATTERY, FIG_SCREEN_ABOUT, FIG_SCREEN_APPS,
                           FIG_SCREEN_LINK, FIG_SCREEN_DISPLAY;
 static void off_after_name(char *out, size_t n, int sec) { if (sec >= 60) snprintf(out, n, "%d min", (sec / 60) % 100); else snprintf(out, n, "%d s", sec % 100); }
-extern bool board_phone_link(void);                     // (qs.c)
+extern bool fig_phone_linked(void);
+extern int fig__bt(int set);                            // (core/watch.c)
+extern bool fig__bt_peer(char *name, int cap);
+extern void fig__bt_disconnect(void);
 
 // The rows this board shows (fig_hw.h): Volume is Lights on a board with LEDs and no speaker; Battery only with one.
 // sRow[k] is the row shown k-th (1…), sN how many with the header.
@@ -168,7 +171,7 @@ static void settings_fill(void)
     int bat = board_battery(NULL, NULL);
     memset(S.kind, 0, sizeof S.kind);
     S.head = "Settings";
-    snprintf(S.sub[1], sizeof S.sub[1], "%s", board_phone_link() ? "Phone connected" : "Not connected");
+    snprintf(S.sub[1], sizeof S.sub[1], "%s", fig__bt(-1) == 0 ? "Off until restart" : fig_phone_linked() ? "Phone connected" : "Not connected");
     snprintf(S.sub[3], sizeof S.sub[3], volume ? "%d of 10" : "Muted", volume);
     char off[12];
     off_after_name(off, sizeof off, fig_screen_off_after());
@@ -214,11 +217,15 @@ static void settings_tap(float x, float y)
     extern const fig_screen_t FIG_SCREEN_LIGHTS;
     extern const fig_screen_t FIG_SCREEN_DATETIME;
     extern const fig_screen_t FIG_SCREEN_VIBRATION;
+    extern const fig_screen_t FIG_SCREEN_BLUETOOTH;
     static const fig_screen_t *to[] = { NULL, NULL, &FIG_SCREEN_LINK, &FIG_SCREEN_VOLUME, &FIG_SCREEN_DISPLAY, &FIG_SCREEN_BATTERY, NULL, &FIG_SCREEN_ABOUT, NULL, &FIG_SCREEN_APPS, &FIG_SCREEN_SYSTEM, &FIG_SCREEN_DATETIME, &FIG_SCREEN_VIBRATION };
     int k = fig_list_hit(&S.L, x, y);
     if (k < 1 || k >= sN) return;
     int i = sRow[k];
-    if (i == 1) return;                                  // Bluetooth: its line is all there is (the phone pairs it)
+    if (i == 1) {                                        // Bluetooth: its page, on a board that can switch it
+        if (fig__bt(-1) >= 0) { fig_sfx(FIG_SFX_CLICK); fig_nav_push(&FIG_SCREEN_BLUETOOTH, FIG_ENTER_PUSH); }
+        return;
+    }
     if (i == 3 && lightsRow()) { fig_sfx(FIG_SFX_CLICK); fig_nav_push(&FIG_SCREEN_LIGHTS, FIG_ENTER_PUSH); return; }
     fig_sfx(FIG_SFX_CLICK);
     if (i == 6) { fig_tour_start(); return; }            // Gestures: the tour, from the face
@@ -228,6 +235,65 @@ static void settings_tap(float x, float y)
 static bool settings_drag(int p, int axis, float dx, float dy, float v) { return fig_list_drag(&S.L, p, axis, dy); }
 const fig_screen_t FIG_SCREEN_SETTINGS = { .name = "settings", .time = true, .enter = settings_enter, .step = settings_step,
                                          .draw = settings_draw, .press = settings_press, .tap = settings_tap, .drag = settings_drag };
+
+// ----- Bluetooth: on or off (off until a restart), and drop the connected device -----
+
+static rows_t *Bp;
+static int btRows, btWas = -1;
+static void bt_fill(void)
+{
+    memset(Bp->kind, 0, sizeof Bp->kind);
+    Bp->head = "Bluetooth";
+    bool on = fig__bt(-1) > 0;
+    char name[40] = "";
+    bool peer = on && fig__bt_peer(name, sizeof name);
+    Bp->b[1] = (fig_button_t){ .icon = FIG_ICON_BLUETOOTH, .label = "Bluetooth", .sub = on ? "On" : "Off",
+                               .trailing = on ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    if (peer) {
+        snprintf(Bp->sub[2], sizeof Bp->sub[2], "%s", name[0] ? name : "Phone");
+        Bp->b[2] = (fig_button_t){ .icon = FIG_ICON_CLOSE, .label = "Disconnect", .sub = Bp->sub[2] };
+    } else {
+        Bp->kind[2] = 2;
+        Bp->b[2].label = on ? "No device connected" : "Turns back on when the watch restarts";
+    }
+    btRows = 3;
+}
+static void bt_enter(void)
+{
+    if (!Bp) Bp = heap_caps_calloc(1, sizeof(rows_t), MALLOC_CAP_SPIRAM);
+    if (!Bp) return;
+    bt_fill(); rows_layout(Bp, btRows); btWas = Bp->kind[2];
+}
+static void bt_step(float dt)
+{
+    if (!Bp) return;
+    if (!Bp->L.sl.dragging && !Bp->L.sl.fling.on) {
+        bt_fill();
+        if (Bp->kind[2] != btWas) { btWas = Bp->kind[2]; rows_layout(Bp, btRows); }   // the row's kind changed height
+    }
+    fig_list_step(&Bp->L, dt);
+}
+static void bt_draw(const fig_xf_t *f, float a) { if (Bp) fig_list_draw(&Bp->L, f, a); }
+static void bt_press(float x, float y, bool d) { if (Bp) fig_list_press(&Bp->L, x, y, d); }
+static void bt_off_yes(void *ctx) { (void)ctx; fig__bt(0); }
+static void bt_tap(float x, float y)
+{
+    int i = Bp ? fig_list_hit(&Bp->L, x, y) : -1;
+    if (i == 1) {
+        fig_sfx(FIG_SFX_CLICK);
+        if (fig__bt(-1) == 0) fig__bt(1);
+        else fig_alert_open(&(fig_alert_t){ .icon = FIG_ICON_BLUETOOTH, .title = "Turn off Bluetooth?",
+                 .text = "Your phone disconnects. A restart turns it back on.",
+                 .on_confirm = bt_off_yes });
+    } else if (i == 2 && !Bp->kind[2]) {
+        fig_sfx(FIG_SFX_CLICK);
+        fig__bt_disconnect();
+        fig_confirm_show(true, "Disconnected", NULL);
+    }
+}
+static bool bt_drag(int p, int axis, float dx, float dy, float v) { return Bp && fig_list_drag(&Bp->L, p, axis, dy); }
+const fig_screen_t FIG_SCREEN_BLUETOOTH = { .name = "bluetooth", .time = true, .enter = bt_enter, .step = bt_step,
+                                            .draw = bt_draw, .press = bt_press, .tap = bt_tap, .drag = bt_drag };
 
 // ----- Vibration: one radio row a level; a pick buzzes once at it -----
 

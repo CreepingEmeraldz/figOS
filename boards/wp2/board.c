@@ -238,7 +238,7 @@ static bool notes_poll(void)
 }
 // Nothing X (the stock's link flag) or FMC Companion; the music goes over the stock's own protocol and needs the first
 bool board_top_twice_recents(void) { return true; }   // (the crown pressed twice)
-bool board_phone_link(void) { return wp2_phone_link() || wp2_host_link(); }
+bool board_phone_link(void) { return !wp2_bt_off() && (wp2_phone_link() || wp2_host_link()); }
 int board_phone_rpc(const void *msg, int n)
 {
     int r = wp2_link_send(msg, (uint32_t)n);
@@ -267,6 +267,7 @@ static bool link_awake(void) { return (int32_t)(link_until - wp2_millis()) > 0; 
 static void phone_time(const uint8_t *m);
 static bool link_poll(void)
 {
+    wp2_bt_tick();
     char line[129];
     bool any = false;
     int n;
