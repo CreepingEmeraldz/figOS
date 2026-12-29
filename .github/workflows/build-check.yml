@@ -1,0 +1,40 @@
+# Compiles the Watch Pro 2 firmware for a test branch. Publishes and uploads nothing: the image holds the vendor's
+# firmware, so build the one you flash yourself (boards/wp2/firmware/README.md).
+name: Build check
+
+on:
+  push:
+    branches: [new-release-port]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/checkout@v4
+        with:
+          repository: arnav-kr/cmf-watch-utils
+          ref: 0f768dc371dbb15a09ec34c4189e128c83f22e74
+          path: cmf-watch-utils
+      - name: Stock firmware (LFS, this one file only)
+        working-directory: cmf-watch-utils
+        run: |
+          git lfs pull --include dumps/binaries/firmware/JX402_V1.0.0.73.bin
+          sha256sum dumps/binaries/firmware/JX402_V1.0.0.73.bin | grep -q '^30903fc8'
+      - uses: astral-sh/setup-uv@v6
+      - name: Rust, Arm GCC and newlib
+        run: |
+          rustup target add thumbv7em-none-eabi
+          rustup component add llvm-tools
+          echo "$(rustc --print sysroot)/lib/rustlib/x86_64-unknown-linux-gnu/bin" >> "$GITHUB_PATH"
+          sudo apt-get update && sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi
+      - name: Build
+        env:
+          CMF_WATCH_UTILS: ${{ github.workspace }}/cmf-watch-utils
+        run: boards/wp2/firmware/build --ota
