@@ -1,5 +1,5 @@
 // The charging screen (as Wear OS's), for a board that asks for it (board_charge_screen): shown when the charger goes
-// on, and again when the screen wakes on it, until the user leaves it. A bolt draws itself and shrinks, a ring grows to
+// on, and again when the screen wakes on it, until the user leaves it. A bolt's outline traces itself and shrinks, a ring grows to
 // the rim, the part still to fill travels round it from 12 o'clock, then the bolt goes up and the time and date rise.
 #include <math.h>
 #include <stdio.h>
@@ -20,14 +20,15 @@
 
 #define C 233.0f
 #define RING_R 222.0f
-#define END 2.8f                 // the animation's length, s
+#define LEAD 0.6f                // the outline traces itself first: the rest of the animation starts this much later
+#define END (LEAD + 2.8f)        // the animation's length, s
 #define BOLT_Y 90.0f             // where the bolt ends up, and the percentage beside it
 
 static float T;                  // s since it began
 static bool fresh;               // just plugged in: from the start
 static int pct = 0;
 
-static float ramp(float a, float b) { float t = (T - a) / (b - a); return t < 0 ? 0 : t > 1 ? 1 : t; }
+static float ramp(float a, float b) { float t = (T - LEAD - a) / (b - a); return t < 0 ? 0 : t > 1 ? 1 : t; }
 static float ease(float a, float b) { float t = 1 - ramp(a, b); return 1 - t * t * t; }
 static float smooth(float a, float b) { float t = ramp(a, b); return t * t * (3 - 2 * t); }
 static float lerp(float a, float b, float k) { return a + (b - a) * k; }
@@ -37,19 +38,48 @@ static float lerp(float a, float b, float k) { return a + (b - a) * k; }
 static const float BOLT[6][2] = { { 0.04f, -0.5f }, { 0.04f, -0.045f }, { 0.28f, -0.045f },
                                   { -0.04f, 0.5f }, { -0.04f, 0.045f }, { -0.28f, 0.045f } };
 
-static void line(const fig_xf_t *f, const float *xy, int i, int j, float w, fig_color_t c, float a)
+// Half the outline, from the left shoulder over the top and down into the notch; turned half round it is the other half.
+#define HALF 9
+static void half_outline(float p[HALF][2])
 {
-    fig_gfx_line(xy[2 * i], xy[2 * i + 1], xy[2 * j], xy[2 * j + 1], w * f->k, c, a);
+    const float *from = BOLT[5], *top = BOLT[0], *to = BOLT[1], r = 0.08f;          // r: how round the top is
+    const float la = hypotf(from[0] - top[0], from[1] - top[1]), lb = hypotf(to[0] - top[0], to[1] - top[1]);
+    p[0][0] = from[0]; p[0][1] = from[1];
+    for (int i = 0; i < 6; i++) {
+        const float t = i / 5.0f, u = 1 - t;
+        for (int k = 0; k < 2; k++) {
+            const float in = top[k] + (from[k] - top[k]) * r / la, out = top[k] + (to[k] - top[k]) * r / lb;
+            p[1 + i][k] = u * u * in + 2 * u * t * top[k] + t * t * out;
+        }
+    }
+    p[7][0] = to[0]; p[7][1] = to[1];
+    p[8][0] = BOLT[2][0]; p[8][1] = BOLT[2][1];
 }
-static void bolt(const fig_xf_t *f, float a, float x, float y, float h, fig_color_t edge, fig_color_t fill, bool whole)
+
+// the bolt h tall about (x, y): filled, and its outline drawn as far as `drawn` (0…1) along each half
+static void bolt(const fig_xf_t *f, float a, float x, float y, float h, fig_color_t edge, fig_color_t fill, float drawn)
 {
-    float xy[12];
-    for (int i = 0; i < 6; i++) { xy[2 * i] = FIG_X(f, x + BOLT[i][0] * h); xy[2 * i + 1] = FIG_Y(f, y + BOLT[i][1] * h); }
-    fig_gfx_fill_poly(xy, 6, fill, a);
-    const float w = h * 0.035f;
-    line(f, xy, 5, 0, w, edge, a); line(f, xy, 0, 1, w, edge, a);      // its two halves' strokes come first
-    line(f, xy, 2, 3, w, edge, a); line(f, xy, 3, 4, w, edge, a);
-    if (whole) { line(f, xy, 1, 2, w, edge, a); line(f, xy, 4, 5, w, edge, a); }
+    float p[HALF][2], xy[2 * 2 * (HALF - 1)];
+    half_outline(p);
+    for (int s = 0; s < 2; s++)
+        for (int i = 0; i < HALF - 1; i++) {
+            float *o = &xy[2 * (s * (HALF - 1) + i)];
+            o[0] = FIG_X(f, x + (s ? -p[i][0] : p[i][0]) * h);
+            o[1] = FIG_Y(f, y + (s ? -p[i][1] : p[i][1]) * h);
+        }
+    fig_gfx_fill_poly(xy, 2 * (HALF - 1), fill, a);
+
+    float len = 0;
+    for (int i = 0; i < HALF - 1; i++) len += hypotf(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]);
+    float left = drawn * len;
+    for (int i = 0; i < HALF - 1 && left > 0; i++) {
+        const float d = hypotf(p[i + 1][0] - p[i][0], p[i + 1][1] - p[i][1]), k = left >= d ? 1 : left / d;
+        const float ex = p[i][0] + (p[i + 1][0] - p[i][0]) * k, ey = p[i][1] + (p[i + 1][1] - p[i][1]) * k;
+        for (int s = -1; s <= 1; s += 2)
+            fig_gfx_line(FIG_X(f, x + s * p[i][0] * h), FIG_Y(f, y + s * p[i][1] * h),
+                         FIG_X(f, x + s * ex * h), FIG_Y(f, y + s * ey * h), h * 0.03f * f->k, edge, a);
+        left -= d;
+    }
 }
 
 // an arc by the clock's angles (degrees, 0 at 12, clockwise)
@@ -84,19 +114,19 @@ static void charge_draw(const fig_xf_t *f, float a)
     }
 
     const float up = smooth(1.65f, 2.2f), pk = ease(2.45f, 2.8f);
-    const float h = lerp(lerp(206, 115, ease(0.15f, 0.75f)), 28, up);
+    const float raw = T / 0.85f > 1 ? 1 : T / 0.85f, traced = raw * raw * (3 - 2 * raw);     // the outline being drawn
+    const float h = lerp(lerp(lerp(340, 206, traced), 115, smooth(0.1f, 0.75f)), 28, up);
     char p[8];
     snprintf(p, sizeof p, "%d%%", pct);
     const fig_text_style_t small = FIG_TYPE_TITLE_LARGE;
     const float tw = fig_text_width(&small, p), bw = 0.56f * 28, group = bw + 4 + tw;
     const float x = lerp(C, C - group / 2 + bw / 2, pk), y = lerp(C, BOLT_Y, up);
     const float solid = ramp(0.55f, 0.9f);
-    const fig_color_t edge = fig_color_dim(green, ramp(0, 0.25f));
-    const fig_color_t fill = fig_color_dim(green, lerp(0.6f * ramp(0.25f, 0.55f), 1, solid));
-    bolt(f, a, x, y, h, edge, fill, T > 0.3f);
+        const fig_color_t fill = fig_color_dim(green, lerp(0.6f * ramp(0.25f, 0.55f), 1, solid));
+    bolt(f, a, x, y, h, green, fill, traced);
     if (pk > 0) fig_circ_text(&small, p, f, C - group / 2 + bw + 4 + tw / 2, BOLT_Y, 1, green, a * pk);
 
-    if (T > 1.85f) {
+    if (T > LEAD + 1.85f) {
         time_t now = time(NULL);
         struct tm tm;
         localtime_r(&now, &tm);
