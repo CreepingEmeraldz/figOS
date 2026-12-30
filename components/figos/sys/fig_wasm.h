@@ -32,6 +32,7 @@ bool fig__wasm_is(const struct fig_app *a);
 size_t fig__wasm_bytes(const struct fig_app *a);
 /// Unloads it (not while its screen is on the stack, nor the face app's).
 void fig__wasm_close(const struct fig_app *a);
+bool fig__wasm_saved(const struct fig_app *a);      // unloaded, its place kept
 /// An installed app's face loaded, memory given back for it if need be (never inside a draw); chosen: the user picked it, so
 /// one that broke or found no memory gets another try. false: it can't run now. (Not an installed app's: true.)
 bool fig__wasm_face_load(const struct fig_app *a, bool chosen);
