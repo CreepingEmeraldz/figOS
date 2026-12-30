@@ -32,6 +32,7 @@
 #include "store.h"
 #include "logring.h"
 #include "recents.h"
+#include "charge.h"
 #include "recovery.h"
 #include "fig_home.h"
 #include "fig_notify.h"
@@ -432,8 +433,9 @@ static void screen_timer(double tn, bool input)
     bool keep = false, f = false;
     for (int i = 0; i < napps && fg; i++) if (apps[i] == fg) { keep = keepOn[i]; f = fullOn[i]; }
     if (f != full) { full = f; board_brightness(dimmed ? panel_pct() * 2 / 5 : panel_pct()); }
+    if (fig__charge_showing()) keep = true;
     if (keep && tn - lastInput >= KEEP_ON_CAP_S) {
-        if (!capSaid) { capSaid = true; ESP_LOGW(TAG, "%s kept the screen on 10 min after the last touch: the timer runs again", fg->id); }
+        if (!capSaid) { capSaid = true; ESP_LOGW(TAG, "%s kept the screen on 10 min after the last touch: the timer runs again", fg ? fg->id : "charging"); }
         keep = false;
     }
     if (exempt || keep) { idleFrom = tn; dim(false); return; }
@@ -871,6 +873,7 @@ static void frame(float dt, double tn)
     { extern void fig__touch_finger(bool on); fig__touch_finger(on && !taken); }   // (a pager's light: rotary.c)
     was_on_led = on;
     screen_timer(tn, on || board_top() || board_bottom() || detents);
+    fig__charge_frame(tn, locked);
     dev_requests(tn);
     if (lockReq) { lockReq = false; lock(tn); }
     fig_power_step();

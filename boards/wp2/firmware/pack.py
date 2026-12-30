@@ -41,6 +41,9 @@ GOAL_POPUPS, MSGBOX_POPUP = (0x100C9C20, 0x100C9C4A, 0x100C9C78, 0x100C9CAA), 0x
 # the battery's low-level events in the launcher's message handler: event 5 opens POWER_SAVING (msgbox 0xFE), event 6
 # LOW_POWER (0xFD, "less than 20 %"), each with `bl 0x101B9EEE`; without the call the stock shows nothing over figOS
 BATTERY_POPUPS = (0x1005E2CE, 0x1005E2EC)
+# the charging popup (msgbox 262): opened when the launcher comes up on the charger, at every wake on it, and when it
+# goes on; figOS draws its own (components/figos/sys/charge.c)
+CHARGE_POPUPS = (0x1005DEF8, 0x1005E1FC, 0x1005E310)
 # figOS's transitions (stub/src/fx.rs): the view manager's one post to the composer, and the display engine driver's
 # compose, a word of its API
 POST_CALL, STOCK_POST = 0x1018D0BE, 0x1010184C
@@ -71,7 +74,7 @@ def main() -> None:
                          res_e_version=firmware.res_e_version(res_e))
     app = bytearray(app)
     firmware.put(app, PAIRED_CLOSE_CLOCK, firmware.thumb_bl(PAIRED_CLOSE_CLOCK, CLOCK_ENTER), firmware.NOP_W)
-    for at in GOAL_POPUPS + BATTERY_POPUPS:
+    for at in GOAL_POPUPS + BATTERY_POPUPS + CHARGE_POPUPS:
         firmware.put(app, at, firmware.thumb_bl(at, MSGBOX_POPUP), firmware.NOP_W)
     hooks = struct.unpack_from("<3I", stub, firmware.STUB_HEADER_V11.size)
     if any(not h & 1 or not 0 <= h - firmware.APP_VBASE - firmware.STUB_OFFSET < len(stub) for h in hooks):

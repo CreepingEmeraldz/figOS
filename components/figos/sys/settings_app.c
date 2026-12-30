@@ -336,6 +336,8 @@ static const int OFF_AFTER[] = { 10, 15, 30, 60, 300 };
 #define ROW_RAISE (ROW_OFF + NOFF)    // Raise to wake, on a board that has it (board_raise_wake)
 extern int board_raise_wake(int set);
 static int8_t raiseOn = -1;           // its state, read on enter (a ux2sys read per frame isn't free)
+static int8_t aodOn = -1;             // the always-on display's, the same
+#define ROW_AOD (ROW_RAISE + (raiseOn >= 0))
 static rows_t *Dp;
 #define Dsp (*Dp)
 // A board with a light sensor has one more stop, the slider's bottom: auto brightness (as the volume's Off: the
@@ -376,6 +378,9 @@ static void display_fill(void)
         Dsp.b[ROW_RAISE] = (fig_button_t){ .icon = -1, .label = "Raise to wake",
                                            .sub = fig_dnd() ? "Off while Do not disturb is on" : "Lift your wrist for on, turn it away for off",
                                            .trailing = raiseOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
+    if (aodOn >= 0)
+        Dsp.b[ROW_AOD] = (fig_button_t){ .icon = -1, .label = "Always on", .sub = "A dim clock",
+                                         .trailing = aodOn ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF };
 }
 static void display_enter(void)
 {
@@ -383,7 +388,8 @@ static void display_enter(void)
     pills_alloc();
     if (!Dp || !Pl) return;
     raiseOn = (int8_t)board_raise_wake(-1);
-    display_fill(); rows_layout(&Dsp, ROW_RAISE + (raiseOn >= 0));
+    aodOn = (int8_t)board_aod(-1);
+    display_fill(); rows_layout(&Dsp, ROW_AOD + (aodOn >= 0));
     Pl->rowV = bright_value();
     Pl->row = (fig_pill_t){ .axis = FIG_PILL_H, .size = FIG_PILL_M, .value = &Pl->rowV, .stops = BRIGHT_AT, .n = BRIGHT_STOPS,
                             .icon = FIG_ICON_LIGHT_MODE, .format = bright_format, .changed = bright_changed, .no_fold = true, .nub = 112 };
@@ -407,6 +413,7 @@ static void display_tap(float x, float y)
     if (Pl && Pl->rowShown && fig_pill_tap(&Pl->row, x, y)) return;
     int i = fig_list_hit(&Dsp.L, x, y);
     if (i == ROW_RAISE && raiseOn >= 0) { fig_sfx(FIG_SFX_CLICK); raiseOn = (int8_t)board_raise_wake(!raiseOn); return; }
+    if (i == ROW_AOD && aodOn >= 0) { fig_sfx(FIG_SFX_CLICK); aodOn = (int8_t)board_aod(!aodOn); return; }
     if (i < ROW_OFF || i >= ROW_OFF + NOFF) return;
     fig_sfx(FIG_SFX_CLICK);
     fig_screen_off_after_set(OFF_AFTER[i - ROW_OFF]);

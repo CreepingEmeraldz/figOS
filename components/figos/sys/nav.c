@@ -249,6 +249,14 @@ static void settle(void)
 
 void fig_nav_settle(void) { settle(); }
 
+/// s on top at once, with no transition (the charging screen: its own animation is the way in).
+void fig__nav_show_now(const fig_screen_t *s)
+{
+    touch_drop();
+    settle();
+    if (fig_nav_top() != s) enter(s, FIG_ENTER_PUSH);
+}
+
 // home: spring (1, 260) on p; the top screen shrinks toward 0.88 (1 − 0.3p) and dims to black by 40 %; the face under
 // it comes up from 30 % and settles from 1.08 to 1 (nav-model §5 "Home"); a zoom, never the back motion's slide
 void fig_nav_home(void)

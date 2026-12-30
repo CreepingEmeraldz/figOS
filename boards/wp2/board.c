@@ -210,6 +210,7 @@ static void filter_open(void)
 static uint32_t woke;                                   // when it was taken (| 1), 0: not held
 static void panel_wake(void) { ((void (*)(uint32_t))0x101B59A9)(0x105); woke = wp2_millis() | 1; }
 
+static bool charger_poll(void);
 // true when it posted a card (the frame loop should draw it)
 static bool notes_poll(void)
 {
@@ -855,7 +856,7 @@ void wp2_input_poll(uint32_t timeout_ms)
         if (awake_until) screen_apply();
         de_tick();
         sleep_tick(in.paused || wp2_ambient());
-        if (notes_poll() | link_poll()) break;
+        if (notes_poll() | link_poll() | charger_poll()) break;
         extern bool fig__due(void);
         int32_t left = (int32_t)(until - wp2_millis());
         extern int64_t wp2_waited_us;
@@ -1297,6 +1298,28 @@ int board_raise_wake(int set)
 {
     if (set >= 0) prop_set(0x77, set ? 1 : 0);
     return prop_u32(0x77) ? 1 : 0;
+}
+// the stock's always-on display: ux2sys 0x6D is its mode (0 off; 1 between 0x6F and 0x70, all day when they are the
+// same), 0x6E what the stub reads at suspend (no setter)
+int board_aod(int set)
+{
+    if (set == 0) prop_set(0x6D, 0);
+    else if (set > 0 && !prop_u32(0x6D)) { prop_set(0x6F, 0); prop_set(0x70, 0); prop_set(0x6D, 1); }
+    return prop_u32(0x6D) ? 1 : 0;
+}
+bool board_charge_screen(void) { return true; }
+// the charger going on or off: the frame loop looks, also with the screen off
+static bool charger_poll(void)
+{
+    static uint32_t at;
+    static int was = -1;
+    if (wp2_millis() - at < NOTE_POLL_MS) return false;
+    at = wp2_millis();
+    bool charger = false, chg = false;
+    if (wp2_battery(&charger, &chg) < 0) return false;
+    bool changed = was >= 0 && charger != was;
+    was = charger;
+    return changed;
 }
 // the stock's do-not-disturb all day: ux2sys 0x1C (setter 0x100E13FC: user block 0 + 0xEC; on, it turns raise to
 // wake's algorithm off; off, it applies raise to wake's setting again), read where it is kept
