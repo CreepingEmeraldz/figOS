@@ -41,3 +41,5 @@ float nav_draw(const fig_xf_t *f, float a, const char **lead);
 const fig_theme_t *nav_theme_of(const fig_screen_t *s);
 /// (the OS's: the theme fig_theme gives while it draws something outside the stack; NULL: the system's)
 void fig__set_theme(const fig_theme_t *t);
+
+void fig__nav_show_now(const fig_screen_t *s);   // pushed with no transition
