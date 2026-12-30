@@ -148,6 +148,10 @@ void board_measure(fig_measure_t what, bool on);
 int board_measure_read(fig_measure_t what);
 /// The phone: connected, its player, a command to it (false: no phone or nothing to control), its forecast.
 bool board_phone_link(void);
+/// Bluetooth off (0), on (1), read (-1): on or off now; -1 on a board that can't. Off lasts until a restart.
+int board_bt(int set);
+bool board_bt_peer(char *name, int cap);   // a device connected, its name ("" when it has none)
+void board_bt_disconnect(void);
 /// A message to the phone's services (FMC Companion; R1I, R1Q): FIG_OK (on its way), FIG_ERR_OFFLINE (nothing listens),
 /// FIG_ERR_BUSY (try again in a moment), FIG_ERR_UNSUPPORTED. Its replies: fig__wasm_phone.
 int board_phone_rpc(const void *msg, int n);
@@ -161,6 +165,8 @@ void board_vibrate(float strength, int ms);
 int board_raise_wake(int set);
 /// The always-on display: set 0 or 1 (-1: leave it), answers 0 or 1; -1: the board has none to choose.
 int board_aod(int set);
+/// Whether figOS shows its own charging screen (sys/charge.c).
+bool board_charge_screen(void);
 /// The system's own do-not-disturb, all day (a watch's: it also turns raise to wake off while on): set < 0 reads it,
 /// 0 or 1 sets it, −2 reads whether it is on now (its hours too); −1 when the board has none, and figOS keeps its own.
 /// Weak default −1.
