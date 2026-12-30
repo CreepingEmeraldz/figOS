@@ -300,9 +300,10 @@ static void run_line(char *line)
     else if (!strcmp(cmd, "frame-ms")) { extern int host_frame_ms; host_frame_ms = atoi(args); }   // frame-ms N: the loop waits N ms between frames
                                                                                               // (a loop as slow as the board's; 0: back to 33 ms)
     else if (!strcmp(cmd, "battery")) {          // battery N [charging]
-        extern bool host_charging;
+        extern bool host_charging, host_usb;
         if (sscanf(args, "%d %63s", &host_battery, a) < 1) bad(line);
         host_charging = !strcmp(a, "charging");
+        host_usb = host_charging;
         fig_comp_changed("sys.battery");          // (on the board the face reads the level every 5 s)
     }
     else if (!strcmp(cmd, "ambient")) { extern bool host_ambient; host_ambient = !strcmp(args, "on"); }   // the board's always-on display: the screen off, the panel lit
