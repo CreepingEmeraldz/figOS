@@ -98,7 +98,8 @@ static void qs_draw(const fig_xf_t *f, float a)
         if (quiet() && i == 3) ic = FIG_ICON_LOCK;
         fig_icon(f, ic, x + 58, y + 44, 44, on ? th->onPrimary : th->onSurface, a * ka);
     }
-    const char *line = board_phone_link() ? "Phone connected" : "Phone not connected";
+    extern int board_bt(int set);
+    const char *line = board_bt(-1) == 0 ? "Bluetooth off" : board_phone_link() ? "Phone connected" : "Phone not connected";
     fig_layer(fig_text_layer(&FIG_TYPE_BODY_SMALL, line, 300, 2, FIG_TEXT_CENTER), f, 83, 338, th->onSurfaceVariant, a);
     // the grabber
     fig_rrect(f, 213, 438, 40, 6, 3, th->outlineVariant, a);

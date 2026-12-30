@@ -31,6 +31,9 @@ __attribute__((weak)) bool board_media(fig_media_t *out) { (void)out; return fal
 __attribute__((weak)) bool board_media_cmd(fig_media_cmd_t cmd) { (void)cmd; return false; }
 __attribute__((weak)) bool board_weather(fig_weather_t *out) { (void)out; return false; }
 __attribute__((weak)) void board_vibrate(float strength, int ms) { (void)strength; (void)ms; }
+__attribute__((weak)) int board_bt(int set) { (void)set; return -1; }
+__attribute__((weak)) bool board_bt_peer(char *name, int cap) { (void)name; (void)cap; return false; }
+__attribute__((weak)) void board_bt_disconnect(void) {}
 __attribute__((weak)) int board_raise_wake(int set) { (void)set; return -1; }
 __attribute__((weak)) int board_dnd(int set) { (void)set; return -1; }
 // (board_phone_link's weak default is sys/qs.c's)
@@ -65,7 +68,7 @@ typedef struct {
         int bpm; bool worn;
         int measure;                     // board_measure_read's answer, 3 s after the start
         fig_gps_t gps;
-        bool linked;
+        bool linked, btOff;
         fig_media_t media;
         fig_weather_t weather;
         fig_health_day_t day;
@@ -176,6 +179,24 @@ int fig_health_sleep(const fig_app_t *app, fig_sleep_t *out)
 }
 
 // ----- the phone -----
+// Bluetooth, for Settings: off (until a restart) or on, the connected device, disconnect. -1: a board that can't
+int fig__bt(int set)
+{
+    if (!played(FIG_HW_PHONE)) return board_bt(set);
+    if (set >= 0) { W->inj.btOff = !set; if (!set) W->inj.linked = false; }
+    return !W->inj.btOff;
+}
+bool fig__bt_peer(char *name, int cap)
+{
+    if (!played(FIG_HW_PHONE)) return board_bt_peer(name, cap);
+    if (!W->inj.linked) return false;
+    snprintf(name, (size_t)cap, "Pixel");
+    return true;
+}
+void fig__bt_disconnect(void)
+{
+    if (played(FIG_HW_PHONE)) W->inj.linked = false; else board_bt_disconnect();
+}
 bool fig_phone_linked(void) { return played(FIG_HW_PHONE) ? W->inj.linked : fig_has(FIG_HW_PHONE) && board_phone_link(); }
 
 bool fig_media_get(fig_media_t *out)
