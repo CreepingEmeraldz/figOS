@@ -82,6 +82,9 @@ int32_t wp2_de_rect(uint8_t *px, uint32_t pitch, uint32_t w, uint32_t h, uint32_
 int32_t wp2_de_blend(uint8_t *px, uint32_t pitch, uint32_t w, uint32_t h, uint32_t argb, uint8_t *mask, uint32_t mpitch);
 // the phone app of the stock (Nothing X) connected over Bluetooth: the stock's link flag, set by that app's time sync
 bool wp2_phone_link(void);
+// bluetooth.c: turned off in Settings (until a restart); its upkeep while it is
+bool wp2_bt_off(void);
+void wp2_bt_tick(void);
 // FMC Companion connected (it talks to the stub, so the link flag stays off)
 bool wp2_host_link(void);
 // findphone.c: FMC Companion's answer to a ring, whether the phone rings
