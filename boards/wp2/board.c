@@ -1214,6 +1214,14 @@ int board_raise_wake(int set)
     if (set >= 0) prop_set(0x77, set ? 1 : 0);
     return prop_u32(0x77) ? 1 : 0;
 }
+// the stock's always-on display: ux2sys 0x6D is its mode (0 off; 1 between 0x6F and 0x70, all day when they are the
+// same), 0x6E what the stub reads at suspend (no setter)
+int board_aod(int set)
+{
+    if (set == 0) prop_set(0x6D, 0);
+    else if (set > 0 && !prop_u32(0x6D)) { prop_set(0x6F, 0); prop_set(0x70, 0); prop_set(0x6D, 1); }
+    return prop_u32(0x6D) ? 1 : 0;
+}
 // the stock's do-not-disturb all day: ux2sys 0x1C (setter 0x100E13FC: user block 0 + 0xEC; on, it turns raise to
 // wake's algorithm off; off, it applies raise to wake's setting again), read where it is kept
 int board_dnd(int set)
