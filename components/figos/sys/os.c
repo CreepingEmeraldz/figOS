@@ -217,6 +217,7 @@ static void lock(double tn)
 bool fig__may_sleep(void)
 {
     if (locked || fig_tour_on() || fig_mic_live() || audio_recording() || audio_speaking()) return false;
+    if (fig__charge_showing()) return false;             // (turned to read it on its charger, not turned away)
     const fig_app_t *fg = fig_app_foreground();
     for (int i = 0; i < napps && fg; i++) if (apps[i] == fg) return !keepOn[i];
     return true;
