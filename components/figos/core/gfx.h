@@ -26,6 +26,8 @@ void gfx__cov_clip_set_px(int y0, int y1);   // (what gfx_cov_clip_get gives bac
 void gfx_init(void);
 /// The frame itself: 8-bit RGB, row after row (for drawing that writes it directly; call gfx_touch for what's drawn).
 uint8_t *gfx_rgb(void);
+/// Whether gfx_rgb is one of the two frames now (not a preview's or a snapshot's buffer).
+bool gfx__on_frame(void);
 /// The panel takes the frame's top 5, 6 and 5 bits as they are, no dither (the watch: its LCDC reads the RGB888 frame): a
 /// fading grey's channels then step at different moments and it goes green, blue, red. There gfx_end dithers the frame
 /// itself, one threshold for all three channels, and the theme's colours are levels the panel has.

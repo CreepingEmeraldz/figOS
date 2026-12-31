@@ -37,7 +37,8 @@ const _: () = assert!(core::mem::size_of::<Buffer>() == 0xB0);
 const _: () = assert!(core::mem::offset_of!(Buffer, address) == 0x18);
 
 /// figOS's thread. px: width × height RGB888 pixels in PSRAM, rows packed, aligned to 64. path: a vg_lite_path_t set up
-/// by vg_lite_init_path. guard: rows either side of px that the caller checks, so their cache is synced too. matrix: 3 × 3 floats, path to pixels. back, color: 0xAABBGGRR. The whole buffer is cleared to
+/// by vg_lite_init_path. guard: rows either side of px that the caller checks, so their cache is synced too. back 0: no clear, the path goes over
+/// what is there. matrix: 3 × 3 floats, path to pixels. back, color: 0xAABBGGRR. The whole buffer is cleared to
 /// back, then the path filled. 0 done; -1 the GPU was never started; -2 map refused; -3 clear or draw refused; -4 finish
 /// failed, and then the GPU may still write px: don't touch it again. `error` takes the driver's own code. A GPU that
 /// never answers never returns: the watch's hang check restarts it after 20 s.
@@ -61,7 +62,7 @@ extern "C" fn wp2_gpu_path(px: *mut u8, width: i32, height: i32, guard: i32, pat
     unsafe { (SCISSOR as *mut u32).write_volatile(0) };
     // (the whole picture as a rectangle: without one the stock takes the size from a target it keeps, which may be none)
     let whole = [0, 0, width, height];
-    let mut result = stock!(CLEAR, fn(*const Buffer, *const [i32; 4], u32) -> i32)(&b, &whole, back);
+    let mut result = if back == 0 { 0 } else { stock!(CLEAR, fn(*const Buffer, *const [i32; 4], u32) -> i32)(&b, &whole, back) };
     if result == 0 {
         result = stock!(DRAW, fn(*const Buffer, *mut u32, u32, *const u32, u32, u32) -> i32)(&b, path, EVEN_ODD, matrix, SRC_OVER, color);
     }

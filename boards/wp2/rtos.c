@@ -1,3 +1,4 @@
+#include <malloc.h>
 #include <stdarg.h>
 #include <stdio.h>
 // The FreeRTOS calls figOS makes, on the one thread the stock bridge starts (firmware/shell): each task is a coroutine with its
@@ -388,6 +389,8 @@ void *heap_caps_malloc(size_t n, uint32_t caps) { (void)caps; void *p = malloc(n
 void *heap_caps_calloc(size_t n, size_t size, uint32_t caps)
 {
     (void)caps;
+    // a buffer the size of a frame starts on a 64-byte line: the GPU draws into figOS's frames (gpudraw.c)
+    if (n * size >= RES_MIN) { void *q = memalign(64, n * size); if (q) return memset(q, 0, n * size); }
     void *p = calloc(n, size);
     if (p || n * size < RES_MIN) return p;
     return (p = wp2_res_alloc(n * size)) ? memset(p, 0, n * size) : NULL;

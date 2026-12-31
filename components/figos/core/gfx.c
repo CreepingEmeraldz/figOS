@@ -464,6 +464,7 @@ void gfx_init(void)
 }
 
 uint8_t *gfx_rgb(void) { return fb; }
+bool gfx__on_frame(void) { return fb == fbs[0] || fb == fbs[1]; }
 uint8_t *gfx__frame(int i) { return fbs[i & 1]; }
 
 void gfx_invalidate(void) { all = true; }

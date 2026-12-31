@@ -75,6 +75,12 @@ void shape_stroke(const float *xy, int n, float w, shape_col c);
 /// A filled polygon (even-odd), 4 × 4 samples a pixel.
 void shape_fill_poly(const float *xy, int n, shape_col c);
 
+/// A board with a GPU may set this: fill polygons in one of the two frames (never another buffer) with it, opaque,
+/// even-odd and antialiased. [x0, x1] × [y0, y1] (inclusive, panel px) holds the polygon and is inside the clip.
+/// false: it didn't, so the CPU draws it. NULL (the default): the CPU draws everything.
+extern bool (*shape_gpu_poly)(uint8_t *frame, const float *xy, int n, uint8_t r, uint8_t g, uint8_t b, int x0, int y0, int x1,
+                              int y1);
+
 // ----- clipping -----
 
 /// The pixels [x0, x1) of row y that the round panel shows (the disc of radius 233 round the screen's middle, any

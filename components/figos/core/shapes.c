@@ -961,6 +961,8 @@ static void stroke(ctx_t *c, const float *xy, int n, float w, const paint_t *p)
     if (sg != local) free(sg);
 }
 
+bool (*shape_gpu_poly)(uint8_t *, const float *, int, uint8_t, uint8_t, uint8_t, int, int, int, int);
+
 // ----- polygons: per row, 4 sample rows; each crosses the edges where gfx.c's test does (the same expression), so
 // the samples inside are the same ones; counts per pixel go into abuf -----
 
@@ -979,6 +981,13 @@ static void poly(ctx_t *c, const float *xy, int n, const paint_t *p)
     if (y0 < c->cy0) y0 = c->cy0;
     if (y1 > c->cy1 - 1) y1 = c->cy1 - 1;
     if (x0 > x1) return;
+    // whole, opaque and only the frame clip's rectangle over it: the board's GPU may take it
+    if (shape_gpu_poly && p->aq >= 65280 && !c->round && !c->rx0 && x0 == ifloor(lo_x) && x1 == iceil(hi_x) &&
+        y0 == ifloor(lo_y) && y1 == iceil(hi_y) && y0 <= y1 && gfx__on_frame() &&
+        shape_gpu_poly(c->fb, xy, n, p->r, p->g, p->b, x0, y0, x1, y1)) {
+        for (int y = y0; y <= y1; y++) mark(c, y, x0, x1 + 1);
+        return;
+    }
     uint8_t lut[17];
     for (int i = 0; i <= 16; i++) lut[i] = alpha_of(p, i * 256);
     float local[64], *xs = n <= 64 ? local : malloc(n * sizeof(float));
