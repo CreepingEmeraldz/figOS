@@ -5,6 +5,7 @@
 #include "figos.h"
 #include "activity.h"
 #include "flashlight.h"
+#include "gputest.h"
 #include "heart.h"
 #include "level.h"
 #include "oxygen.h"
@@ -27,5 +28,6 @@ void wp2_figos_main(void *arg)
     fig_app_register(&STRESS_APP);
     fig_app_register(&OXYGEN_APP);
     fig_app_register(&PLAYER_APP);
+    fig_app_register(&GPUTEST_APP);             // watch-only (gputest.c): the GPU, tried by its button
     fig_run();
 }

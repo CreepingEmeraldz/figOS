@@ -16,6 +16,7 @@ macro_rules! stock {
 mod audio;
 mod bench;
 mod de;
+mod gpu;
 #[path = "../../motion.rs"]
 mod motion;
 mod motor;
