@@ -129,6 +129,10 @@ Two things keep this from being a frame's speed-up as it stands:
 - **With GPU drawing on** (Settings › System), an odd width or an offset mask is copied into an even, aligned one (a
   column of zeros added) and goes through the engine too (`even_mask`, boards/wp2/board.c). Switching it on also clears
   the guard below. Not yet tried on a watch.
+- **GPU drawing queues shapes** (boards/wp2 `gpudraw.c`): up to 32 go to the VG-Lite GPU and one finish runs them,
+  when the processor next needs the frame (`gfx__gpu_sync`, core/gfx.h: text, pictures, the processor's own shapes, the
+  end of the frame). Any new code that reads or writes the frame by hand calls it, or `gfx_rgb()`, which does. The
+  simulator's scenarios drew the same pixels queued and at once, with a software stand-in. Not yet tried on a watch.
 - **Not the engine's: the top bar's label blinking with letters missing** (a person's report on the watch, 2026-12-23;
   the simulator's label is the same in every frame). Curved text rasterises each glyph with stb_truetype on text.c's
   88 KB scratch, and nothing reset the scratch for it: once full, every outline and edge list came from the heap, which

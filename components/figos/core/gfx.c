@@ -463,7 +463,10 @@ void gfx_init(void)
     { extern void gfx_capture_init(void); gfx_capture_init(); }
 }
 
-uint8_t *gfx_rgb(void) { return fb; }
+void (*gfx_gpu_finish)(void);
+uint64_t gfx_gpu_us;
+uint8_t *gfx__rgb_raw(void) { return fb; }
+uint8_t *gfx_rgb(void) { gfx__gpu_sync(); return fb; }
 bool gfx__on_frame(void) { return fb == fbs[0] || fb == fbs[1]; }
 uint8_t *gfx__frame(int i) { return fbs[i & 1]; }
 
@@ -552,8 +555,8 @@ void gfx_retain_next(void) { keep_next = true; }
 static int ring_r, ring_box[4];          // gfx_ring_next: the next frame's (0: none)
 bool gfx_ring_ok(void) { return board_frames && !GFX_SCALED; }
 void gfx_ring_next(int r, const int box[4]) { keep_next = true; ring_r = r; memcpy(ring_box, box, sizeof ring_box); }
-static void clear_part(int x0, int y, int x1) { memset(fb + (y * FIG_W + x0) * 3, 0, (x1 - x0) * 3); }
-static void dither_part(int x0, int y, int x1) { gfx__dither(fb, x0, y, x1, y + 1); }
+static void clear_part(int x0, int y, int x1) { gfx__gpu_sync(); memset(fb + (y * FIG_W + x0) * 3, 0, (x1 - x0) * 3); }
+static void dither_part(int x0, int y, int x1) { gfx__gpu_sync(); gfx__dither(fb, x0, y, x1, y + 1); }
 /// What a ring's frame redraws, a row at a time: outside the circle, and the box.
 static void ring_rows(void (*part)(int x0, int y, int x1))
 {
@@ -673,6 +676,7 @@ static int spr_new(size_t n)
 /// What draw puts into w × h px at the middle of the frame, into out; the frame is left as it was.
 static void sprite_take(int w, int h, uint8_t *out, void (*draw)(void *ctx, int x, int y), void *ctx)
 {
+    gfx__gpu_sync();
     const int x = (FIG_W - w) / 2 & ~1, y = (FIG_H - h) / 2 & ~1, row = w * 3;
     uint8_t *at = fb + (y * FIG_W + x) * 3;
     for (int j = 0; j < h; j++) { memcpy(out + j * row, at + j * FIG_W * 3, row); memset(at + j * FIG_W * 3, 0, row); }
@@ -681,6 +685,7 @@ static void sprite_take(int w, int h, uint8_t *out, void (*draw)(void *ctx, int 
     gfx__frame_clip_set_px(x, y, x + w, y + h);
     hz_hold = true;
     draw(ctx, x, y);
+    gfx__gpu_sync();                                  // (what it queued, before it is read)
     hz_hold = false;
     gfx_frame_clip_off();
     shape_clip_reset(); cov_y0 = c0; cov_y1 = c1;
@@ -718,6 +723,7 @@ bool gfx_sprite(const void *of, uint32_t id, int sw, int sh, void (*draw)(void *
     if (d1 > y1) { s1 = (y1 - y) * sh / h; d1 = y1; }
     const int alpha = (int)(a * 255 + 0.5f);
     if (d1 - d0 < 2 || s1 - s0 < 2 || alpha <= 0) return true;
+    gfx__gpu_sync();
     if (!board_picture(fb + (d0 * FIG_W + x) * 3, FIG_W * 3, w, d1 - d0, px + s0 * sw * 3, sw, s1 - s0, alpha > 255 ? 255 : alpha)) { spr_no = true; return false; }
     gfx_touch(x, d0, x + w, d1);
     return true;
@@ -803,6 +809,7 @@ bool gfx_wait_idle(int ms)
 
 void gfx_frame_clip_end_clean(void)
 {
+    gfx__gpu_sync();
     // what writers that don't clip drew outside the clip goes back to black now (another layer draws there next)
     if (!probing && fc_on)
         for (int k = 0; k < nraw; k++) {
@@ -836,6 +843,7 @@ static void lsnap_mark(int x0, int y0, int x1, int y1)
 }
 bool gfx_snap_begin(void)
 {
+    gfx__gpu_sync();
     if (probing) return false;
     if (!lsnap) lsnap = heap_caps_calloc(1, FIG_W * FIG_H * 3 + 16, MALLOC_CAP_SPIRAM);     // (black; snap_run reads ahead)
     if (!lsnap_x) lsnap_x = heap_caps_calloc(2 * FIG_H, sizeof(int16_t), MALLOC_CAP_SPIRAM);  // (0, 0: empty rows)
@@ -855,6 +863,7 @@ bool gfx_snap_begin(void)
 }
 void gfx_snap_end(void)
 {
+    gfx__gpu_sync();
     hz_hold = false; lsnap_on = false;
     fb = lsnap_saved_fb; fc_on = lsnap_saved_fc;
     nraw = 0;
@@ -872,6 +881,7 @@ void gfx_snap_release(void)              // the transition is over: its picture 
 #define THUMB_MAX 256
 uint8_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx)
 {
+    gfx__gpu_sync();
     if (probing || lsnap_on || n <= 0 || n > FIG_H || n > THUMB_MAX) return NULL;
     size_t cap = 16 * 1024, len = (size_t)(n + 1) * 4;
     uint8_t *px = heap_caps_malloc(cap, MALLOC_CAP_SPIRAM);
@@ -935,6 +945,7 @@ uint8_t *gfx_thumb_take(int n, void (*draw)(void *ctx), void *ctx)
 // moving frame pays little more
 void gfx_thumb_blit(const uint8_t *px, int n, uint32_t id, float cx, float cy, float r, float a)
 {
+    gfx__gpu_sync();
     cx = gfx_px(cx); cy = gfx_px(cy); r = gfx_px(r);
     int A = (int)(a * 256 + 0.5f); if (A > 256) A = 256;
     if (!px || A <= 0 || r < 1) return;
@@ -1028,6 +1039,7 @@ static void snap_run(uint8_t *drow, int x0, int x1, const uint8_t *srow, int32_t
 }
 void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, float dr, float da)
 {
+    gfx__gpu_sync();
     if (probing) { float v[8] = { k, tx, ty, a, dcx, dcy, dr, da }; gfx_hash_f(200, v, 8); hz_dirty = true; return; }
     if (!lsnap || a <= 0.004f || k <= 0.01f) return;
     gfx_hash_dirty();
@@ -1067,6 +1079,7 @@ void gfx_snap_blit(float k, float tx, float ty, float a, float dcx, float dcy, f
 
 static void clear_rect(rect_t r)
 {
+    gfx__gpu_sync();
     for (int y = r.y0; y < r.y1 && r.x0 < r.x1; y++) memset(fb + (y * FIG_W + r.x0) * 3, 0, (r.x1 - r.x0) * 3);
 }
 
@@ -1075,6 +1088,7 @@ uint32_t gfx_drawn_frames;
 
 void gfx_begin(void)
 {
+    gfx__gpu_sync();
     // sent, so it can be drawn again (never more than a few ms; if the panel ever stops answering, say so and draw on)
     static int late;
     gfx_move_end(false);                             // (a frame of its own in the middle of a transition)
@@ -1193,6 +1207,7 @@ void gfx__dither(uint8_t *f, int x0, int y0, int x1, int y1)
 
 void gfx_end(void)
 {
+    gfx__gpu_sync();
     if (now.x0 >= now.x1) now = (rect_t){ 0, 0, 0, 0 };
     // what changed on the panel: this frame's drawing and the last one's (now cleared)
     rect_t prev = drawn[cur ^ 1], r;
@@ -1281,6 +1296,7 @@ void gfx_end(void)
 
 void gfx_over(int x, int y, float r, float g, float b, float a)
 {
+    gfx__gpu_sync();
     if ((unsigned)x >= FIG_W || (unsigned)y >= FIG_H || !(a > 0)) return;
     { float v[6] = { (float)x, (float)y, r, g, b, a }; gfx_op(x, y, x, y); gfx_hash_f(2, v, 6); }
     if (gfx_op_skip() || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
@@ -1289,6 +1305,7 @@ void gfx_over(int x, int y, float r, float g, float b, float a)
 
 void gfx_blend(int x, int y, fig_color_t c, float a)
 {
+    gfx__gpu_sync();
     if ((unsigned)x >= FIG_W || (unsigned)y >= FIG_H || !(a > 0)) return;
     { float v[6] = { (float)x, (float)y, c.r, c.g, c.b, a }; gfx_op(x, y, x, y); gfx_hash_f(3, v, 6); }
     if (gfx_op_skip() || (fc_on && (x < fc.x0 || x >= fc.x1 || y < fc.y0 || y >= fc.y1))) return;
@@ -1345,6 +1362,7 @@ bool fig__span_on;
 
 void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alpha)
 {
+    gfx__gpu_sync();
     if (probing) { hz_dirty = true; return; }     // (text.c hashes before it gets here; any other caller can't be hashed)
     if (y < cov_y0 || y >= cov_y1 || alpha <= 0 || n <= 0) return;
     if (alpha > 256) alpha = 256;
@@ -1374,6 +1392,7 @@ __attribute__((constructor)) static void cov_selftest_on(void) { gfx_hw_cov = co
 
 void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, int alpha)
 {
+    gfx__gpu_sync();
     // the board's blend takes a mask whose rows are w apart: so only one uncut across (rows may be cut), and large
     // enough to pay for the call
     if (gfx_hw_cov && !probing && alpha > 0 && x >= 0 && x + w <= FIG_W && (!fc_on || (x >= fc.x0 && x + w <= fc.x1))) {
@@ -1391,6 +1410,7 @@ void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, 
 
 void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
 {
+    gfx__gpu_sync();
     if (probing) { hz_dirty = true; return; }     // (text.c hashes the string before it gets here)
     if (y < cov_y0 || y >= cov_y1 || alpha <= 0 || n <= 0) return;
     if (alpha > 256) alpha = 256;
@@ -1418,6 +1438,7 @@ void gfx_rgba_row(int x, int y, const uint8_t *px, int n, int alpha)
 
 void gfx_scale_row(int y, int x0, int x1, int k)
 {
+    gfx__gpu_sync();
     if ((unsigned)y >= FIG_H || k >= 256) return;
     { float v[4] = { (float)y, (float)x0, (float)x1, (float)k }; gfx_op(x0, y, x1, y); gfx_hash_f(1, v, 4); }
     if (gfx_op_skip()) return;
@@ -1612,6 +1633,7 @@ static void snap_alloc(void) { if (!snap) snap = heap_caps_malloc(FIG_W * FIG_H 
 // A whole frame for `shot`, in the panel's pixels: the same dither as the send, so it compares with `shot panel`.
 static void snap_take(void)
 {
+    gfx__gpu_sync();
     snap_alloc();
     if (snap) for (int y = 0; y < FIG_H; y++) gfx__conv_row(fb + y * FIG_W * 3, snap + y * FIG_W, FIG_W, 0, y);
     snap_src = "fb";

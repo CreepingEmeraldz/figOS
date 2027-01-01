@@ -135,7 +135,7 @@ static void gpu_row(void)
     Sy->b[gpuRow].trailing = shape_gpu ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF;
 }
 
-static void drawn_clear(void) { gfx_drawn_us = 0; gfx_drawn_frames = gfx_hw_texts = 0; }
+static void drawn_clear(void) { gfx_drawn_us = gfx_gpu_us = 0; gfx_drawn_frames = gfx_hw_texts = 0; }
 
 static void act(rows_t *R, int i)
 {
@@ -229,9 +229,11 @@ static void system_enter(void)
         static char drawn[96];
         if (gfx_drawn_frames) {
             const unsigned t = (unsigned)(gfx_drawn_us / gfx_drawn_frames / 100);   // tenths of a ms
-            snprintf(drawn, sizeof drawn, "%u.%u ms a frame (%u frames), %u hardware texts: %.32s.",
-                     t / 10, t % 10, (unsigned)gfx_drawn_frames, (unsigned)gfx_hw_texts,
-                     gfx_hw_why ? gfx_hw_why() : "none");
+            const unsigned g = (unsigned)(gfx_gpu_us / gfx_drawn_frames / 100);
+            if (snprintf(drawn, sizeof drawn, "%u.%u ms a frame (%u frames), %u.%u on GPU, %u hw texts: %.24s.",
+                     t / 10, t % 10, (unsigned)gfx_drawn_frames, g / 10, g % 10, (unsigned)gfx_hw_texts,
+                     gfx_hw_why ? gfx_hw_why() : "none") >= (int)sizeof drawn)
+                drawn[sizeof drawn - 2] = '.';     // (cut short: the note holds this much)
             add(Sy, K_NOTE, drawn, 0, NULL, A_NONE);
         }
         drawn_clear();

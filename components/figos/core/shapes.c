@@ -159,7 +159,7 @@ static ctx_t dctx = { .cx0 = 0, .cy0 = 0, .cx1 = FIG_W, .cy1 = FIG_H, .round = f
 static ctx_t *begin(void)
 {
     ctx_t *c = &dctx;
-    c->fb = gfx_rgb();
+    c->fb = gfx__rgb_raw();
     c->bx0 = c->by0 = 1 << 20;
     c->bx1 = c->by1 = -(1 << 20);
     return c;
@@ -285,7 +285,8 @@ static inline void mark(ctx_t *c, int y, int x0, int x1)
     c->px += x1 - x0;
 }
 
-static inline uint8_t *at(const ctx_t *c, int x, int y) { return c->fb + (y * FIG_W + x) * 3; }
+// (every pixel the processor writes goes through here: after what the GPU has queued)
+static inline uint8_t *at(const ctx_t *c, int x, int y) { gfx__gpu_sync(); return c->fb + (y * FIG_W + x) * 3; }
 
 // ----- spans -----
 
@@ -578,7 +579,7 @@ static struct { float xy[2 * GPU_POINTS], cut[2 * GPU_POINTS]; int ends[GPU_CONT
 
 static bool gpu_begin(const ctx_t *c, const paint_t *p)
 {
-    if ((p->aq < 65280 && !shape_gpu_alpha) || c->rx0 || !gfx__on_frame()) return false;
+    if ((p->aq < 65280 && !shape_gpu_alpha) || c->rx0 || c->fb != gfx__rgb_raw() || !gfx__on_frame()) return false;
     if (!gp) gp = heap_caps_malloc(sizeof *gp, MALLOC_CAP_SPIRAM);
     if (!gp) return false;
     gp->n = gp->nc = 0; gp->over = false;

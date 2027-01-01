@@ -1,11 +1,12 @@
-// The watch's VG-Lite GPU, as figOS uses it: the two calls behind GPU drawing.
+// The watch's VG-Lite GPU, as figOS uses it: the calls behind GPU drawing.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
 
-// firmware/shell/src/gpu.rs
-int wp2_gpu_path(uint8_t *px, int width, int height, int guard, uint32_t *path, const float *matrix, uint32_t back,
-                 uint32_t color, uint32_t rule, int *error);
+// firmware/shell/src/gpu.rs: a batch is begin, draws, end
+int wp2_gpu_begin(uint8_t *px, int width, int height);
+int wp2_gpu_draw(uint32_t *path, const float *matrix, uint32_t color, uint32_t rule, int y0, int y1, uint32_t bytes);
+int wp2_gpu_end(void);
 #define WP2_EVEN_ODD 0x1900u
 #define WP2_NON_ZERO 0x1901u
 

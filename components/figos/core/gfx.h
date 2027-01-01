@@ -93,6 +93,12 @@ void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, 
 /// A board's blend of a whole mask (NULL: none; the watch's Display Engine, boards/wp2/board.c): w × h px at px, FIG_W px
 /// a row, under cov (w bytes a row) in rgb at alpha 1…256. true: done; false: nothing was drawn, the rows' loop does it.
 /// Its pixels may differ from the loop's by a rounding step, so the host never has one outside its self-test.
+// A board's GPU may have drawing queued for the frame (gpudraw.c): set while it does. Whatever reads or writes the
+// frame with the processor calls gfx__gpu_sync() first; gfx_rgb() does, gfx__rgb_raw() (for shapes.c) doesn't
+extern void (*gfx_gpu_finish)(void);
+static inline void gfx__gpu_sync(void) { if (gfx_gpu_finish) gfx_gpu_finish(); }
+uint8_t *gfx__rgb_raw(void);
+extern uint64_t gfx_gpu_us;             // of gfx_drawn_us, the time in the board's GPU drawing
 extern uint64_t gfx_drawn_us;           // time spent drawing, over gfx_drawn_frames frames, and the text layers a
 extern uint32_t gfx_drawn_frames, gfx_hw_texts;   // board blended (Settings › System reads and clears them)
 extern const char *(*gfx_hw_why)(void);  // the state of the board's text hardware, a few words (NULL: none)
