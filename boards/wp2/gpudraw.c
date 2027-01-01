@@ -2,7 +2,9 @@
 // VG-Lite GPU. Text and pictures stay on the CPU. Off until Settings › System turns it on, never
 // remembered over a restart, and off by itself at the first call the GPU refuses. Turning it on first draws into a spare
 // picture and checks the result.
+#include <malloc.h>
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -10,10 +12,13 @@
 #include "figos.h"
 #include "gpu.h"
 #include "shapes.h"
+#include "wp2.h"
+#include "wp2_platform.h"
 
 #define POINTS 1024             // the most shapes.c sends
 #define ALIGN_ROWS 32           // 32 rows of the frame are a multiple of 64 bytes, as the GPU's target must start
 #define STRIDE (FIG_W * 3)
+#define CHECK_H 64              // rows of the spare picture: two of the GPU's 32-row blocks
 
 static int16_t *data;           // the path: 3 a point, then END
 static uint32_t path[32];       // vg_lite_path_t
@@ -59,18 +64,25 @@ static bool draw(uint8_t *frame, const float *xy, const int *ends, int nc, bool 
     return was == -4;                                   // (-4: it may still be writing: don't draw over it)
 }
 
+// the watch's own heap first: figOS's has little room to spare (freed by heap_caps_free either way)
+static void *room(size_t n)
+{
+    void *p = wp2_res_alloc(n);
+    return p ? p : heap_caps_malloc(n, MALLOC_CAP_SPIRAM);
+}
+
 // does it blend a see-through colour as the CPU does? Tries both ways a GPU may want the colour
 static bool blends(uint8_t *px)
 {
     enum { A = 0x80, BG = 0x33 };
-    static const float xy[8] = { 100, 40, 260, 40, 260, 150, 100, 150 };
+    static const float xy[8] = { 100, 8, 260, 8, 260, 40, 100, 40 };
     static const int ends[1] = { 4 };
     static const uint8_t src[3] = { 0xE0, 0x80, 0x20 };
     for (int way = 0; way < 2; way++) {
         premultiply = !way;
-        memset(px, BG, STRIDE * 192);
-        if (fill(px, xy, ends, 1, false, src[0], src[1], src[2], A, 40, 149)) return false;
-        const uint8_t *p = px + 100 * STRIDE + 150 * 3;
+        memset(px, BG, STRIDE * CHECK_H);
+        if (fill(px, xy, ends, 1, false, src[0], src[1], src[2], A, 8, 39)) return false;
+        const uint8_t *p = px + 24 * STRIDE + 150 * 3;
         bool ok = true;
         for (int i = 0; i < 3; i++) ok &= abs(p[i] - (src[i] * A + BG * (255 - A)) / 255) <= 4;
         if (ok) return true;
@@ -78,26 +90,33 @@ static bool blends(uint8_t *px)
     return false;
 }
 
+static const char *no_memory(void)
+{
+    static char why[32];
+    snprintf(why, sizeof why, "No memory, %u KB free", (unsigned)((mallinfo().fordblks + wp2_heap_free()) / 1024));
+    return why;
+}
+
 // two squares that overlap, the same way round, into a spare picture as wide as the frame: the colour and its order,
 // their place and size, the overlap filled (non-zero) and nothing else touched
 static const char *check(void)
 {
-    enum { H = 192, BG = 0x33 };
-    static const float xy[16] = { 100, 40, 260, 40, 260, 150, 100, 150, 200, 60, 360, 60, 360, 170, 200, 170 };
+    enum { H = CHECK_H, BG = 0x33 };
+    static const float xy[16] = { 100, 8, 260, 8, 260, 40, 100, 40, 200, 20, 360, 20, 360, 52, 200, 52 };
     static const int ends[2] = { 4, 8 };
     // room to spare after it, in case the GPU reads the row length another way
-    uint8_t *raw = heap_caps_malloc(FIG_W * 4 * H + 64, MALLOC_CAP_SPIRAM);
-    if (!raw) return "No memory";
+    uint8_t *raw = room(FIG_W * 4 * H + 64);
+    if (!raw) return no_memory();
     uint8_t *px = (uint8_t *)(((uintptr_t)raw + 63) & ~(uintptr_t)63);
     memset(px, BG, FIG_W * 4 * H);
     swapped = false;
     const char *why = NULL;
-    int r = fill(px, xy, ends, 2, false, 0xE0, 0x80, 0x20, 255, 40, 169);
-    const uint8_t *c = px + 100 * STRIDE + 150 * 3;
+    int r = fill(px, xy, ends, 2, false, 0xE0, 0x80, 0x20, 255, 8, 51);
+    const uint8_t *c = px + 24 * STRIDE + 150 * 3;
     if (!r && c[0] == 0x20 && c[2] == 0xE0) {           // the other order: once more, asking for it swapped
         swapped = true;
         memset(px, BG, FIG_W * 4 * H);
-        r = fill(px, xy, ends, 2, false, 0xE0, 0x80, 0x20, 255, 40, 169);
+        r = fill(px, xy, ends, 2, false, 0xE0, 0x80, 0x20, 255, 8, 51);
     }
     if (r) why = r == -4 ? "GPU stopped answering" : "GPU refused";
     else {
@@ -105,7 +124,7 @@ static const char *check(void)
         for (int y = 0; y < H; y++)
             for (int x = 0; x < FIG_W; x++) {
                 const uint8_t *p = px + y * STRIDE + x * 3;
-                const bool in = (x >= 100 && x < 260 && y >= 40 && y < 150) || (x >= 200 && x < 360 && y >= 60 && y < 170);
+                const bool in = (x >= 100 && x < 260 && y >= 8 && y < 40) || (x >= 200 && x < 360 && y >= 20 && y < 52);
                 const uint8_t want[3] = { in ? 0xE0 : BG, in ? 0x80 : BG, in ? 0x20 : BG };
                 wrong += memcmp(p, want, 3) != 0;       // edges on whole pixels: nothing in between
             }
@@ -123,8 +142,8 @@ const char *gpudraw_set(bool on)
     shape_gpu_alpha = false;
     if (!on) return NULL;
     if ((uintptr_t)gfx_rgb() % 64) return "Frames are not aligned";
-    if (!data) data = heap_caps_malloc((POINTS * 3 + 1) * sizeof data[0], MALLOC_CAP_SPIRAM);
-    if (!data) return "No memory";
+    if (!data) data = room((POINTS * 3 + 1) * sizeof data[0]);
+    if (!data) return no_memory();
     const char *why = check();
     if (why) return why;
     shape_gpu_done = shape_gpu_missed = 0;
