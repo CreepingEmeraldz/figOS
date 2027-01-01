@@ -1,6 +1,5 @@
 // GPU Test: the watch's VG-Lite GPU draws a turning smooth-edged star, thousands of times over, and every picture is
-// checked. Below the pictures, GPU drawing switches
-// figOS's own large shapes to the GPU (gpudraw.c). On the left are the GPU's own pixels; on the right figOS's own renderer draws the same star, for the time.
+// checked. On the left are the GPU's own pixels; on the right figOS's own renderer draws the same star, for the time.
 // The GPU is touched only after Run test is pressed: never at start, on opening or in the background. A test that
 // never finishes (the watch restarts) leaves a note, which the screen shows next time.
 #include "gputest.h"
@@ -28,7 +27,6 @@
 #define GPU_X 53                // where the two pictures stand
 #define CPU_X 253
 #define PIC_Y 96
-#define TOGGLE_Y 288            // the GPU drawing button
 #define FILL 0x5A               // what the buffer holds before the GPU clears it
 static const uint8_t WANT[3] = { 0xE0, 0x80, 0x20 };   // the star's colour, in the frame's order (R G B)
 
@@ -42,7 +40,6 @@ static bool running, swapped, stuck, shown;
 static int draws, pose, frames;
 static uint32_t gpu_ms, cpu_ms, cpu_draws;
 static char line1[40], line2[40];
-static float toggle_w = 320;    // as last drawn
 
 static void say(const char *a, const char *b)
 {
@@ -104,7 +101,7 @@ static bool once(int p)
     matrix_for(p, W / 2, W / 2, m);
     memset(px - GUARD * ROW, FILL, (W + 2 * GUARD) * ROW);   // so a GPU that writes nothing is caught
     const uint32_t t = wp2_millis();
-    const int r = wp2_gpu_path(px, W, W, GUARD, path, m, 0xFF000000u, color, &error);
+    const int r = wp2_gpu_path(px, W, W, GUARD, path, m, 0xFF000000u, color, WP2_EVEN_ODD, &error);
     gpu_ms += wp2_millis() - t;
     if (r) {
         snprintf(d, sizeof d, "Step %d, error %d", -r, error);
@@ -157,7 +154,6 @@ static void start(void)
 {
     if (stuck) { say("GPU stopped answering", "Restart the watch"); return; }
     gpudraw_set(false);                               // the CPU's star must be the CPU's
-    fig_settings_set(&GPUTEST_APP, "drawing", NULL);
     if (!raw) raw = heap_caps_malloc((W + 2 * GUARD) * ROW + 64, MALLOC_CAP_SPIRAM);
     if (!raw) { say("No memory", ""); return; }
     px = (uint8_t *)(((uintptr_t)raw + 63) & ~(uintptr_t)63) + GUARD * ROW;
@@ -208,10 +204,6 @@ static void enter(void)
         char b[40];
         snprintf(b, sizeof b, "after %s draws or more", v);
         say("The watch restarted", b);
-    } else if (gpudraw_on()) say("GPU drawing is on", "");
-    else if (fig_settings_get(&GPUTEST_APP, "drawing", v, sizeof v)) {
-        fig_settings_set(&GPUTEST_APP, "drawing", NULL);
-        say("The watch restarted", "GPU drawing is off again");
     } else say("Draws a star 3000 times", "A crash restarts the watch");
 }
 
@@ -220,12 +212,7 @@ static void draw(const fig_xf_t *f, float a)
     const fig_theme_t *th = fig_theme();
     if (running) gfx_hash_dirty();              // the GPU's pixels are written below, past the frame's hash
     fig_text_mid(&FIG_TYPE_TITLE_SMALL, line1, f, FIG_REF_C, 46, th->onSurface, a);
-    char count[40];
-    snprintf(count, sizeof count, "Shapes by GPU: %lu", (unsigned long)gpudraw_shapes());
-    fig_text_mid(&FIG_TYPE_BODY_MEDIUM, gpudraw_on() ? count : line2, f, FIG_REF_C, 78, th->onSurfaceVariant, a);
-    if (!running)
-        toggle_w = fig_compact_button(f, a, FIG_REF_C - toggle_w / 2, TOGGLE_Y, FIG_ICON_NONE,
-                                      gpudraw_on() ? "Drawing: GPU" : "Drawing: CPU", !gpudraw_on(), false);
+    fig_text_mid(&FIG_TYPE_BODY_MEDIUM, line2, f, FIG_REF_C, 78, th->onSurfaceVariant, a);
     if (!shown) return;
 
     // the pictures only at rest (they are written as they are, not through the screen's transform)
@@ -271,22 +258,8 @@ static void edge_tap(void)
     stop();
 }
 
-// the GPU drawing button: figOS's large shapes on the GPU, or back on the CPU
-static void tap(float x, float y)
-{
-    if (running || fabsf(x - FIG_REF_C) > toggle_w / 2 + 16 || y < TOGGLE_Y - 16 || y > TOGGLE_Y + 64) return;
-    fig_sfx(FIG_SFX_CLICK);
-    const bool on = !gpudraw_on();
-    if (on) fig_settings_set(&GPUTEST_APP, "drawing", "1");   // still there next time: the watch restarted
-    const char *why = gpudraw_set(on);
-    if (!on || why) fig_settings_set(&GPUTEST_APP, "drawing", NULL);
-    if (why) say(why, "Drawing stays on the CPU");
-    else if (on) say("GPU drawing is on", "");
-    else say("GPU drawing is off", "");
-}
-
 static const fig_screen_t MAIN = { .name = "gputest", .app = &GPUTEST_APP, .enter = enter, .step = step, .draw = draw,
-                                   .tap = tap, .edge_action = edge, .edge_tap = edge_tap };
+                                   .edge_action = edge, .edge_tap = edge_tap };
 
 static void on_open(void)
 {

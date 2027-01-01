@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "shapes.h"
 #include "fig_os.h"
 #include "fig_dialog.h"
 #include "esp_heap_caps.h"
@@ -16,7 +17,7 @@
 
 #define MAXROWS 20
 enum { K_BUTTON, K_SUB, K_NOTE };
-enum { A_NONE, A_RESTART, A_SAFE, A_UNQ, A_RESET_NET, A_RESET_APPS, A_RESET_ALL, A_RESET_RETRY, A_RESET_CANCEL };
+enum { A_NONE, A_RESTART, A_SAFE, A_UNQ, A_RESET_NET, A_RESET_APPS, A_RESET_ALL, A_RESET_RETRY, A_RESET_CANCEL, A_GPU };
 typedef struct {
     fig_list_t L;
     fig_button_t b[MAXROWS];
@@ -115,6 +116,24 @@ static void safe_now(void *ctx) { (void)ctx; fig_restart_safe(true); }
 static void unq_now(void *ctx) { recovery_unquarantine((const char *)ctx); fig_restart_safe(false); }
 static char unqId[RECOVERY_ID];
 
+static rows_t *Sy;               // Settings › System
+
+// a board's GPU drawing (shapes.h): off at every start, so a restart is always the way out
+static int gpuRow;
+static const char *gpuWhy;
+static char gpuSub[48];
+static void gpu_row(void)
+{
+    if (gpuRow <= 0) return;
+    if (gpuWhy) snprintf(gpuSub, sizeof gpuSub, "%s", gpuWhy);
+    else if (shape_gpu || shape_gpu_done) snprintf(gpuSub, sizeof gpuSub, "GPU %lu, CPU %lu%s",
+                                                   (unsigned long)shape_gpu_done, (unsigned long)shape_gpu_missed,
+                                                   shape_gpu && !shape_gpu_alpha ? ", solid" : "");
+    else snprintf(gpuSub, sizeof gpuSub, "Off after a restart");
+    Sy->b[gpuRow].sub = gpuSub;
+    Sy->b[gpuRow].trailing = shape_gpu ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF;
+}
+
 static void act(rows_t *R, int i)
 {
     switch (R->act[i]) {
@@ -154,6 +173,10 @@ static void act(rows_t *R, int i)
         fig_alert_open(&(fig_alert_t){ .icon = FIG_ICON_CLOSE, .title = "Cancel the reset?",
             .text = "What it already erased stays erased; the rest is kept.", .on_confirm = reset_cancel });
         break;
+    case A_GPU:
+        gpuWhy = shape_gpu_switch(!shape_gpu);
+        gpu_row();
+        break;
     default: break;
     }
 }
@@ -189,12 +212,17 @@ const fig_screen_t FIG_SCREEN_SAFE = { .name = "safe-mode", .time = true, .enter
 
 // ----- Settings › System -----
 
-static rows_t *Sy;
+
 static void system_enter(void)
 {
     if (!Sy) Sy = heap_caps_calloc(1, sizeof *Sy, MALLOC_CAP_SPIRAM);
     if (!Sy) return;
     Sy->n = 1; Sy->head = "System";
+    gpuRow = 0; gpuWhy = NULL;
+    if (shape_gpu_switch) {
+        gpuRow = add(Sy, K_BUTTON, "GPU drawing", FIG_ICON_BOLT, "Off after a restart", A_GPU);
+        gpu_row();
+    }
     add(Sy, K_BUTTON, "Restart in safe mode", FIG_ICON_RESTART, "No apps, for when one misbehaves", A_SAFE);
     common_rows(Sy);
     char t[96];
@@ -202,7 +230,14 @@ static void system_enter(void)
     add(Sy, K_NOTE, t, 0, NULL, A_NONE);
     layout(Sy);
 }
-static void system_step(float dt) { if (Sy) fig_list_step(&Sy->L, dt); }
+static void system_step(float dt)
+{
+    static float since;
+    if (!Sy) return;
+    since += dt;
+    if (since >= 1 && shape_gpu) { since = 0; gpu_row(); }     // the counts, while you watch
+    fig_list_step(&Sy->L, dt);
+}
 static void system_draw(const fig_xf_t *f, float a) { if (Sy) fig_list_draw(&Sy->L, f, a); }
 static void system_press(float x, float y, bool d) { if (Sy) fig_list_press(&Sy->L, x, y, d); }
 static void system_tap(float x, float y) { if (!Sy) return; int i = fig_list_hit(&Sy->L, x, y); if (i > 0) { fig_sfx(FIG_SFX_CLICK); act(Sy, i); } }

@@ -75,11 +75,19 @@ void shape_stroke(const float *xy, int n, float w, shape_col c);
 /// A filled polygon (even-odd), 4 × 4 samples a pixel.
 void shape_fill_poly(const float *xy, int n, shape_col c);
 
-/// A board with a GPU may set this: fill polygons in one of the two frames (never another buffer) with it, opaque,
-/// even-odd and antialiased. [x0, x1] × [y0, y1] (inclusive, panel px) holds the polygon and is inside the clip.
-/// false: it didn't, so the CPU draws it. NULL (the default): the CPU draws everything.
-extern bool (*shape_gpu_poly)(uint8_t *frame, const float *xy, int n, uint8_t r, uint8_t g, uint8_t b, int x0, int y0, int x1,
-                              int y1);
+// ----- a board's GPU -----
+// NULL unless a board sets them: without them the CPU draws everything.
+
+/// Fill contours (each closed; contour i ends before point ends[i]) into one of the two frames (never another buffer),
+/// opaque and antialiased. [x0, x1] × [y0, y1] (inclusive, panel px) holds them and is inside the clip. false: it
+/// didn't, so the CPU draws the shape. While this is set, solid shapes go to it.
+extern bool (*shape_gpu)(uint8_t *frame, const float *xy, const int *ends, int contours, bool even_odd, uint8_t r, uint8_t g,
+                         uint8_t b, uint8_t a, int x0, int y0, int x1, int y1);
+/// Sets or clears shape_gpu (Settings › System's switch, shown when this is set). NULL, or why it stayed off.
+extern const char *(*shape_gpu_switch)(bool on);
+/// Shapes drawn by it, and shapes the CPU drew while it was set.
+extern bool shape_gpu_alpha;           // it blends see-through shapes too (else those stay on the CPU)
+extern uint32_t shape_gpu_done, shape_gpu_missed;
 
 // ----- clipping -----
 
