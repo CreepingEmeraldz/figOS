@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "shapes.h"
+#include "gfx.h"
 #include "fig_os.h"
 #include "fig_dialog.h"
 #include "esp_heap_caps.h"
@@ -134,6 +135,8 @@ static void gpu_row(void)
     Sy->b[gpuRow].trailing = shape_gpu ? FIG_TRAIL_SWITCH_ON : FIG_TRAIL_SWITCH_OFF;
 }
 
+static void drawn_clear(void) { gfx_drawn_us = 0; gfx_drawn_frames = gfx_hw_texts = 0; }
+
 static void act(rows_t *R, int i)
 {
     switch (R->act[i]) {
@@ -175,6 +178,7 @@ static void act(rows_t *R, int i)
         break;
     case A_GPU:
         gpuWhy = shape_gpu_switch(!shape_gpu);
+        drawn_clear();                              // not a mix of on and off
         gpu_row();
         break;
     default: break;
@@ -222,6 +226,14 @@ static void system_enter(void)
     if (shape_gpu_switch) {
         gpuRow = add(Sy, K_BUTTON, "GPU drawing", FIG_ICON_BOLT, "Off after a restart", A_GPU);
         gpu_row();
+        static char drawn[96];
+        if (gfx_drawn_frames) {
+            const unsigned t = (unsigned)(gfx_drawn_us / gfx_drawn_frames / 100);   // tenths of a ms
+            snprintf(drawn, sizeof drawn, "Drawing: %u.%u ms a frame over %u frames, %u texts in hardware.",
+                     t / 10, t % 10, (unsigned)gfx_drawn_frames, (unsigned)gfx_hw_texts);
+            add(Sy, K_NOTE, drawn, 0, NULL, A_NONE);
+        }
+        drawn_clear();
     }
     add(Sy, K_BUTTON, "Restart in safe mode", FIG_ICON_RESTART, "No apps, for when one misbehaves", A_SAFE);
     common_rows(Sy);

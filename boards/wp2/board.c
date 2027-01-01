@@ -478,6 +478,23 @@ static void de_tick(void)                    // the event loop: up long enough, 
 {
     if (de_state == 1 && de_on && wp2_millis() > DE_HEALTHY_MS) { settings_set("de.try", "0"); de_state = 2; }
 }
+// the engine takes only an even width from an address that is a multiple of 4. With GPU drawing on, any other mask is
+// copied into one that is (a column of nothing added to an odd width)
+#define EVEN_MAX (64 * 1024)
+static const uint8_t *even_mask(const uint8_t *px, int *w, int h, const uint8_t *cov)
+{
+    static uint8_t *copy;
+    const int ew = *w + (*w & 1);
+    const int x = (int)((px - gfx_rgb()) % (FIG_W * 3)) / 3;
+    if (!shape_gpu || x + ew > FIG_W || ew * h > EVEN_MAX) return NULL;
+    if (!copy && !(copy = heap_caps_malloc(EVEN_MAX, MALLOC_CAP_SPIRAM))) return NULL;
+    for (int j = 0; j < h; j++) {
+        memcpy(copy + j * ew, cov + j * *w, (size_t)*w);
+        if (ew != *w) copy[j * ew + *w] = 0;
+    }
+    *w = ew;
+    return copy;
+}
 static bool de_cov(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha)
 {
     if (de_state < 0) {
@@ -489,9 +506,8 @@ static bool de_cov(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, 
         de_state = de_on;
     }
     if (!de_on) return false;
-    // ponytail: only what deblend proved on the watch: an even width, the mask's address a multiple of 4. A text layer of
-    // an odd width (most are) stays the loop's until deblend runs odd widths and offset masks on a watch
-    if ((w & 1) || ((uintptr_t)cov & 3)) return false;
+    // only what deblend proved on the watch: an even width, the mask's address a multiple of 4
+    if (((w & 1) || ((uintptr_t)cov & 3)) && !(cov = even_mask(px, &w, h, cov))) return false;
     const uint32_t a = alpha >= 256 ? 255 : (uint32_t)alpha;
     if (wp2_de_blend(px, FIG_W * 3, (uint32_t)w, (uint32_t)h, a << 24 | rgb, (uint8_t *)(uintptr_t)cov, (uint32_t)w)) { de_refused++; return false; }
     de_calls++;

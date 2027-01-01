@@ -1070,6 +1070,9 @@ static void clear_rect(rect_t r)
     for (int y = r.y0; y < r.y1 && r.x0 < r.x1; y++) memset(fb + (y * FIG_W + r.x0) * 3, 0, (r.x1 - r.x0) * 3);
 }
 
+uint64_t gfx_drawn_us;
+uint32_t gfx_drawn_frames;
+
 void gfx_begin(void)
 {
     // sent, so it can be drawn again (never more than a few ms; if the panel ever stops answering, say so and draw on)
@@ -1243,6 +1246,7 @@ void gfx_end(void)
     panel_hash = hz; panel_valid = !hz_dirty;
     { extern volatile int64_t text_raster_us; extern volatile int text_raster_n;
       int64_t d = esp_timer_get_time() - t_begin;
+      gfx_drawn_us += (uint64_t)d; gfx_drawn_frames++;
       extern char *nav_prof;
       if (d > 40000 && !gfx_stats_quiet_slow) ESP_LOGW("gfx", "slow frame: drawing %.1f ms, of it %d glyphs rasterised in %.1f ms; %s", d / 1000.0,
                                 text_raster_n, text_raster_us / 1000.0, nav_prof ? nav_prof : "");
@@ -1357,6 +1361,7 @@ void gfx_cov_row(int x, int y, const uint8_t *cov, int n, uint32_t rgb, int alph
 }
 
 bool (*gfx_hw_cov)(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha);
+uint32_t gfx_hw_texts;
 #ifdef GFX_HW_COV_SELFTEST   // the host plays the board: the bench's frame hashes must stay what they are without it
 static bool cov_selftest(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha)
 {
@@ -1376,6 +1381,7 @@ void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, 
         if (y1 > y0 && w * (y1 - y0) >= GFX_HW_COV_MIN
             && gfx_hw_cov(fb + (y0 * FIG_W + x) * 3, w, y1 - y0, cov + (y0 - y) * w, rgb, alpha > 256 ? 256 : alpha)) {
             if (lsnap_on) lsnap_mark(x, y0, x + w, y1);
+            gfx_hw_texts++;
             return;
         }
     }
