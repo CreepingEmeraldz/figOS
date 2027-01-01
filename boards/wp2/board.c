@@ -478,6 +478,24 @@ static void de_tick(void)                    // the event loop: up long enough, 
 {
     if (de_state == 1 && de_on && wp2_millis() > DE_HEALTHY_MS) { settings_set("de.try", "0"); de_state = 2; }
 }
+// Settings › System shows this beside the count
+static const char *de_why(void)
+{
+    static char why[40];
+    char v[4] = "";
+    settings_get("de.try", v, sizeof v);
+    if (fig_safe_mode()) return "off in safe mode";
+    if (de_state == 0 || (de_state < 0 && atoi(v) >= 2)) return "engine off, quick restarts";
+    if (de_state > 0 && !de_on) return "engine switched off";
+    if (de_refused) { snprintf(why, sizeof why, "engine refused %lu", (unsigned long)de_refused); return why; }
+    return de_state < 0 ? "no large text yet" : "engine on";
+}
+// GPU drawing was switched on by hand: the engine gets its two tries again
+void wp2_de_again(void)
+{
+    settings_set("de.try", "0");
+    de_state = -1;
+}
 // the engine takes only an even width from an address that is a multiple of 4. With GPU drawing on, any other mask is
 // copied into one that is (a column of nothing added to an odd width)
 #define EVEN_MAX (64 * 1024)
@@ -1221,6 +1239,7 @@ void board_init(void)
     fig_console_add("de", de_cmd);
     fig_console_add("wrist", wrist_cmd);
     gfx_hw_cov = de_cov;
+    gfx_hw_why = de_why;
 #ifdef FIG_SPAN_PROF
     fig_console_add("spans", spans_cmd);
 #endif

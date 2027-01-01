@@ -16,4 +16,5 @@ typedef int __attribute__((pcs("aapcs-vfp"))) wp2_init_path_fn(void *path, int f
 
 // gpudraw.c: figOS's solid shapes drawn by the GPU, for Settings › System's switch. Off until turned on, and off again
 // after a restart.
+void wp2_de_again(void);              // board.c: the Display Engine's guard cleared (text, with GPU drawing on)
 const char *gpudraw_set(bool on);   // NULL, or why it stayed off

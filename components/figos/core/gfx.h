@@ -95,6 +95,7 @@ void gfx_cov_rect(int x, int y, const uint8_t *cov, int w, int h, uint32_t rgb, 
 /// Its pixels may differ from the loop's by a rounding step, so the host never has one outside its self-test.
 extern uint64_t gfx_drawn_us;           // time spent drawing, over gfx_drawn_frames frames, and the text layers a
 extern uint32_t gfx_drawn_frames, gfx_hw_texts;   // board blended (Settings › System reads and clears them)
+extern const char *(*gfx_hw_why)(void);  // the state of the board's text hardware, a few words (NULL: none)
 extern bool (*gfx_hw_cov)(uint8_t *px, int w, int h, const uint8_t *cov, uint32_t rgb, int alpha);
 #define GFX_HW_COV_MIN 3000   // px: under it the call costs more than the loop (design/os/performance.md, the engine's blend)
 /// gfx_cov_row's loop: n px at p under cov in rgb at alpha 0…256, no clip (boards/wp2: its console times the stock's

@@ -127,7 +127,8 @@ Two things keep this from being a frame's speed-up as it stands:
   in a scroll of Calendar's agenda have an odd width (337, 223, 271, 243, 275 px) (host), so most text is still the
   loop's until `deblend` runs odd widths on a watch.
 - **With GPU drawing on** (Settings › System), an odd width or an offset mask is copied into an even, aligned one (a
-  column of zeros added) and goes through the engine too (`even_mask`, boards/wp2/board.c). Not yet tried on a watch.
+  column of zeros added) and goes through the engine too (`even_mask`, boards/wp2/board.c). Switching it on also clears
+  the guard below. Not yet tried on a watch.
 - **Not the engine's: the top bar's label blinking with letters missing** (a person's report on the watch, 2026-12-23;
   the simulator's label is the same in every frame). Curved text rasterises each glyph with stb_truetype on text.c's
   88 KB scratch, and nothing reset the scratch for it: once full, every outline and edge list came from the heap, which

@@ -229,8 +229,9 @@ static void system_enter(void)
         static char drawn[96];
         if (gfx_drawn_frames) {
             const unsigned t = (unsigned)(gfx_drawn_us / gfx_drawn_frames / 100);   // tenths of a ms
-            snprintf(drawn, sizeof drawn, "Drawing: %u.%u ms a frame over %u frames, %u texts in hardware.",
-                     t / 10, t % 10, (unsigned)gfx_drawn_frames, (unsigned)gfx_hw_texts);
+            snprintf(drawn, sizeof drawn, "%u.%u ms a frame (%u frames), %u hardware texts: %.32s.",
+                     t / 10, t % 10, (unsigned)gfx_drawn_frames, (unsigned)gfx_hw_texts,
+                     gfx_hw_why ? gfx_hw_why() : "none");
             add(Sy, K_NOTE, drawn, 0, NULL, A_NONE);
         }
         drawn_clear();

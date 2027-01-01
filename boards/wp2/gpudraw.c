@@ -148,5 +148,6 @@ const char *gpudraw_set(bool on)
     if (why) return why;
     shape_gpu_done = shape_gpu_missed = 0;
     shape_gpu = draw;
+    wp2_de_again();
     return NULL;
 }
