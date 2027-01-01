@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: MIT
-//! The GPU Test app's one call (boards/wp2 gputest.c): a buffer cleared and a path filled with smooth edges by the
+//! GPU drawing's one call (boards/wp2 gpudraw.c): a buffer cleared and a path filled with smooth edges by the
 //! watch's VG-Lite GPU, through the VG-Lite functions the stock's own LVGL draws with. Nothing calls it on its own.
 use wp2_core::load::sync_psram;
 
 // stock 1.0.0.73 app.bin, found by disassembling lv_gpu_vglite_fill (0x10144AF8), lv_draw_vglite_rect (0x10145318) and
 // what they call. Integer arguments only here: the stock passes floats in FPU registers and this image doesn't, so the
-// one call that takes floats (vg_lite_init_path) is made from C (gputest.c).
+// one call that takes floats (vg_lite_init_path) is made from C (gpudraw.c).
 const MAP: usize = 0x101D_A029; // vg_lite_map(buffer, flag, fd)
 const UNMAP: usize = 0x101D_A09F; // vg_lite_unmap(buffer)
 const CLEAR: usize = 0x1019_1B29; // vg_lite_clear(target, rect, color)

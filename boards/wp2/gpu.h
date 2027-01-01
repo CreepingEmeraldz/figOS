@@ -1,4 +1,4 @@
-// The watch's VG-Lite GPU, as figOS uses it: the two calls behind the GPU Test app and GPU drawing.
+// The watch's VG-Lite GPU, as figOS uses it: the two calls behind GPU drawing.
 #pragma once
 #include <stdbool.h>
 #include <stdint.h>
